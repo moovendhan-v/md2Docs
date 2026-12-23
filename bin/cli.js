@@ -3,10 +3,14 @@
 import { program } from "commander";
 import fs from "fs";
 import path from "path";
-import { parseMarkdown } from "../src/lib/parser.js";
-import { exportDocx } from "../src/lib/exportDocx.js";
-import { TEMPLATES } from "../src/lib/templates.js";
+import { register } from "tsx/esm/api";
 import { Packer } from "docx";
+
+register(); // the shared library is TypeScript
+const { parseMarkdown } = await import("../src/lib/parser.ts");
+const { exportDocx } = await import("../src/lib/exportDocx.ts");
+const { TEMPLATES } = await import("../src/lib/templates.ts");
+const { nodeImage } = await import("./images.js");
 
 program
   .name("md2docs")
@@ -14,37 +18,25 @@ program
   .version("0.1.0")
   .argument("<file>", "input markdown file")
   .option("-o, --output <file>", "output docx file path")
-  .option("-t, --template <name>", "template name (e.g., technical, modern, elegant)", "technical")
+  .option("-t, --template <name>", `template name (${Object.keys(TEMPLATES).join(", ")})`, "boardroom")
   .option("--hr-page-break", "treat horizontal rules (---) as page breaks", false)
   .action(async (file, options) => {
     try {
       const inputPath = path.resolve(file);
-      if (!fs.existsSync(inputPath)) {
-        console.error(`Error: Input file '${file}' not found.`);
-        process.exit(1);
-      }
+      if (!fs.existsSync(inputPath)) throw new Error(`Input file '${file}' not found.`);
 
-      const markdown = fs.readFileSync(inputPath, "utf-8");
-      
       const template = TEMPLATES[options.template];
-      if (!template) {
-        console.error(`Error: Template '${options.template}' not found. Available templates: ${Object.keys(TEMPLATES).join(', ')}`);
-        process.exit(1);
-      }
+      if (!template) throw new Error(`Template '${options.template}' not found. Available: ${Object.keys(TEMPLATES).join(", ")}`);
 
-      const outputPath = options.output 
-        ? path.resolve(options.output) 
-        : inputPath.replace(/\.md$/i, "") + ".docx";
+      const outputPath = path.resolve(options.output || inputPath.replace(/(\.(md|markdown|txt))?$/i, ".docx"));
+      if (outputPath === inputPath) throw new Error("The output file would overwrite the input.");
 
-      console.log(`Parsing markdown from ${file}...`);
-      const blocks = parseMarkdown(markdown);
-      
-      console.log(`Generating Word document using '${options.template}' template...`);
-      const doc = await exportDocx(blocks, template.styles, "output", { hrPageBreak: options.hrPageBreak });
-      
-      const buffer = await Packer.toBuffer(doc);
-      fs.writeFileSync(outputPath, buffer);
-      
+      const blocks = parseMarkdown(fs.readFileSync(inputPath, "utf-8"));
+      const doc = await exportDocx(blocks, template.styles, path.basename(outputPath, ".docx"), {
+        hrPageBreak: options.hrPageBreak,
+        assets: { image: (src) => nodeImage(src, path.dirname(inputPath)) },
+      });
+      fs.writeFileSync(outputPath, await Packer.toBuffer(doc));
       console.log(`Successfully created: ${outputPath}`);
     } catch (error) {
       console.error("Failed to generate document:", error.message);
@@ -52,4 +44,4 @@ program
     }
   });
 
-program.parse(process.argv);
+await program.parseAsync(process.argv);

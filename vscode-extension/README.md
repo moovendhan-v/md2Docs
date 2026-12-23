@@ -14,11 +14,13 @@ Visit the website at [md2docs.cybertechmind.com](https://md2docs.cybertechmind.c
 
 - **Paginated A4 Preview**: See exactly what your document will look like when printed or saved. The in-editor preview slices your content into standard A4 pages with accurate headers/footers and page numbering.
 - **Native Word (`.docx`) Export**: Generates true Open XML Word documents (using the `docx` library), meaning they are fully editable and compatible with Microsoft Word, Google Docs, LibreOffice, and Pages. No quick HTML wrapping hacks.
-- **High-Fidelity PDF Export**: Generate pixel-perfect PDFs from the visual pages directly from your editor.
+- **PDF and HTML Export**: The PDF is a picture of the preview pages, so it looks the same (text in it is not selectable). HTML export is a single self-contained file.
 - **Interactive Style & Template Panel**: Toggle between different styles, customize margins, headers, typography, tables, and colors, and see the preview update in real-time.
-- **Editor Context Menu & Icons**: Open previews, export PDF, or save Word files directly from the editor's title bar icons or the File Explorer context menu (right-click any `.md` file).
+- **Editor Context Menu & Icons**: Open previews, export PDF, or save Word files directly from the editor's title bar icons or use the File Explorer context menu (right-click any `.md` file).
 
 [![Md2Docs Alternative Banner](https://cdn.jsdelivr.net/gh/moovendhan-v/md2Docs@refs/heads/main/vscode-extension/assets/banner2.png)](https://md2docs.cybertechmind.com)
+
+- **Share Links**: Send a view-only link that carries the document inside it, with optional expiry and password. Open one with **Md2Docs: Open Shared Link**, or in any browser.
 
 ---
 
@@ -39,9 +41,14 @@ Visit the website at [md2docs.cybertechmind.com](https://md2docs.cybertechmind.c
 
 Md2Docs registers the following commands in VS Code:
 
-- `md-to-docs.preview`: Open the real-time paginated preview sidebar.
+- `md-to-docs.preview`: Open the real-time paginated preview beside the editor.
 - `md-to-docs.exportDocx`: Export the current Markdown file to Word (`.docx`).
 - `md-to-docs.exportPdf`: Export the current Markdown file to PDF.
+- `md-to-docs.exportHtml`: Export the current Markdown file to a standalone HTML page.
+- `md-to-docs.share`: Create a share link for the current file.
+- `md-to-docs.openShared`: Preview a share link someone sent you.
+
+The `md-to-docs.shareBaseUrl` setting chooses which web app the links open in.
 
 ---
 
@@ -49,8 +56,24 @@ Md2Docs registers the following commands in VS Code:
 
 - **Robust Link Bookmarks**: Headers automatically receive bookmark anchors, enabling clickable Table of Contents (TOC) links in both Word and PDF.
 - **Ordered List Continuation**: Literal list start numbers (e.g. `3.`) are preserved even when interrupted by code blocks or diagrams.
-- **Auto-Fitting Code Blocks**: Long lines in code blocks automatically adjust their font size to fit the page width, avoiding ugly word wrapping or clipping.
+- **Code Blocks**: Long lines wrap inside the page instead of being clipped.
 - **Paginated Code Blocks**: Long code blocks spanning multiple pages split gracefully across page breaks.
+
+---
+
+## 🔧 Building from source
+
+The extension bundles code from the web app, so install both:
+
+```bash
+npm ci
+```
+
+```bash
+cd vscode-extension && npm ci && npm run package
+```
+
+Word paginates text itself, so page breaks in `.docx` can differ slightly from the preview.
 
 ---
 

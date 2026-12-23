@@ -29,46 +29,55 @@ export function initMermaid() {
       useMaxWidth: true,
       htmlLabels: true,
     },
-    securityLevel: "loose",
+    securityLevel: "strict", // documents and shared links are untrusted
   });
   initialized = true;
 }
 
 let counter = 0;
 
-export async function renderMermaidDiagrams(container) {
-  if (!container) return;
-  initMermaid();
+/* Diagrams go into the HTML string itself. Writing SVG into the live DOM doesn't
+   survive React re-renders, and pagination needs the real height up front. */
+const cache = new Map<string, string>(); // diagram source → inner HTML
+const PLACEHOLDER = /<div class="mermaid-diagram"([^>]*?) data-mermaid="([^"]*)"([^>]*)><\/div>/g;
 
-  const els = container.querySelectorAll(".mermaid-diagram:not(.rendered)");
-  for (const el of els) {
-    const code = el.getAttribute("data-mermaid");
-    if (!code) continue;
-    try {
-      const id = `mermaid-${counter++}`;
-      const { svg } = await mermaid.render(id, code);
-      el.innerHTML = svg;
-      const svgEl = el.querySelector("svg");
-      if (svgEl) {
-        svgEl.style.width = "100%";
-        svgEl.style.maxWidth = "560px";
-        svgEl.style.height = "auto";
-        svgEl.style.maxHeight = "360px";
-        svgEl.style.display = "block";
-        svgEl.style.margin = "0 auto";
-      }
-      el.classList.add("rendered");
-    } catch (err) {
-      el.innerHTML = `<pre style="color:red;font-size:11px;">${err.message || "Mermaid render error"}</pre>`;
-      el.classList.add("rendered");
-    }
-  }
+const decode = (s: string) =>
+  s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+
+export function fillMermaid(html: string) {
+  return html.replace(PLACEHOLDER, (match, before, code, after) => {
+    const inner = cache.get(decode(code));
+    return inner === undefined
+      ? match
+      : `<div class="mermaid-diagram rendered"${before} data-mermaid="${code}"${after}>${inner}</div>`;
+  });
 }
 
-/* Render mermaid text to an SVG string (used by docx/pdf export). */
-export async function renderMermaidSvg(text) {
+/* Renders any diagram not cached yet; resolves true if something new was drawn. */
+export async function prepareMermaid(html: string) {
+  const missing = [...new Set(Array.from(html.matchAll(PLACEHOLDER), (m) => decode(m[2])))]
+    .filter((code) => !cache.has(code));
+  if (!missing.length) return false;
   initMermaid();
-  const id = `mermaid-export-${counter++}`;
-  const { svg } = await mermaid.render(id, text);
-  return svg;
+  for (const code of missing) {
+    try {
+      const { svg } = await mermaid.render(`mermaid-${counter++}`, code);
+      const holder = document.createElement("div");
+      holder.innerHTML = svg;
+      const el = holder.querySelector("svg");
+      if (el) Object.assign(el.style, { width: "100%", maxWidth: "560px", height: "auto", maxHeight: "360px", display: "block", margin: "0 auto" });
+      cache.set(code, holder.innerHTML);
+    } catch (err: any) {
+      const message = String(err?.message || "Mermaid render error").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      cache.set(code, `<pre style="color:red;font-size:11px;white-space:pre-wrap;">${message}</pre>`);
+    }
+  }
+  return true;
+}
+
+/* The exact SVG the preview shows, for the Word export. */
+export async function mermaidSvg(code: string) {
+  await prepareMermaid(`<div class="mermaid-diagram" data-mermaid="${code.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}"></div>`);
+  const svg = cache.get(code) || "";
+  return svg.startsWith("<svg") ? svg : null;
 }

@@ -4,9 +4,9 @@ import { useDocStore } from "@/store/useDocStore";
 import { TEMPLATES } from "@/lib/templates";
 import { parseMarkdown } from "@/lib/parser";
 import { blocksToHtml } from "@/lib/renderHtml";
-import { exportDocx } from "@/lib/exportDocx";
-import { exportStandaloneHtml } from "@/lib/exportHtml";
-import { Packer } from "docx";
+import { buildDocxBlob, buildPdfBlob, buildHtmlBlob, downloadBlob, printDocument } from "@/lib/exportActions";
+import { headingPages } from "@/lib/paginate";
+import { getVsCodeApi } from "@/lib/vscode";
 
 import PagedPreview from "@/components/PagedPreview";
 import PdfDialog from "@/components/PdfDialog";
@@ -27,25 +27,33 @@ import {
   Bold, Italic, Code, Link2, Table2, Quote, Split, Info, Undo, Redo, LayoutGrid,
   X, PanelLeftOpen, PanelLeftClose, PanelRightOpen, PanelRightClose,
   Sigma, GitBranch, CheckSquare, MessageSquare, Sparkles, Printer, Globe, Copy, Check,
-  ChevronDown,
+  ChevronDown, Share2,
 } from "lucide-react";
+import { WordIcon, PdfIcon, HtmlIcon } from "@/components/ExportIcons";
+import ShareDialog from "@/components/ShareDialog";
+import SharedView from "@/components/SharedView";
+import { readShareToken } from "@/lib/share";
 
-const getVsCodeApi = () => {
-  if (window.__vscode_api__) return window.__vscode_api__;
-  if (window.acquireVsCodeApi) {
-    window.__vscode_api__ = window.acquireVsCodeApi();
-    return window.__vscode_api__;
-  }
-  return null;
-};
+/* A "#share=…" link opens the read-only viewer instead of the editor. */
+export default function App({ embedded = "" }) {
+  const [shareToken, setShareToken] = useState(() => (embedded ? "" : readShareToken(window.location.hash)));
+  useEffect(() => {
+    if (embedded) return;
+    const onHash = () => setShareToken(readShareToken(window.location.hash));
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [embedded]);
+  return shareToken ? <SharedView token={shareToken} /> : <Editor embedded={embedded} />;
+}
 
-export default function App() {
+function Editor({ embedded }) {
   const markdown = useDocStore((s) => s.markdown);
   const setMarkdown = useDocStore((s) => s.setMarkdown);
   const fileName = useDocStore((s) => s.fileName);
   const setFileName = useDocStore((s) => s.setFileName);
   const templateKey = useDocStore((s) => s.templateKey);
   const setTemplate = useDocStore((s) => s.setTemplate);
+  const customTemplates = useDocStore((s) => s.customTemplates);
   const styles = useDocStore((s) => s.styles);
   const elementOverrides = useDocStore((s) => s.elementOverrides);
   const hrPageBreak = useDocStore((s) => s.hrPageBreak);
@@ -53,76 +61,55 @@ export default function App() {
   const setDark = useDocStore((s) => s.setDark);
   const tocOptions = useDocStore((s) => s.tocOptions);
   const pages = useDocStore((s) => s.pages);
+  const assetBase = useDocStore((s) => s.assetBase);
+  const isVsCode = Boolean(embedded);
 
   const [view, setView] = useState(() => {
-    return window.location.pathname === "/dashboard" ? "editor" : "landing";
+    return isVsCode || window.location.pathname === "/dashboard" ? "editor" : "landing";
   });
   const [pdfOpen, setPdfOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
-  const [leftOpen, setLeftOpen] = useState(true);
-  const [rightOpen, setRightOpen] = useState(true);
+  const [leftOpen, setLeftOpen] = useState(!isVsCode);
+  const [rightOpen, setRightOpen] = useState(!isVsCode);
   const [dragging, setDragging] = useState(false);
-  const [isVsCode, setIsVsCode] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareBase, setShareBase] = useState("");
+
+  // VS Code's "Share Link" command opens the dialog from outside.
+  useEffect(() => {
+    const onMessage = ({ data }) => {
+      if (data?.type !== "openShare") return;
+      setShareBase(data.baseUrl || "");
+      setShareOpen(true);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
   const fileRef = useRef(null);
   const dragDepth = useRef(0);
 
-  // VS Code integration
-  useEffect(() => {
-    const handleVsCodeMessage = (event) => {
-      const msg = event.data;
-      if (!msg) return;
-
-      if (msg.type === "updateMarkdown") {
-        setMarkdown(msg.markdown);
-        if (msg.fileName) {
-          setFileName(msg.fileName);
-        }
-      } else if (msg.type === "generatePdfBytes") {
-        const { pages, styles } = useDocStore.getState();
-        import("@/lib/exportPdf").then(async ({ renderPdf }) => {
-          try {
-            const blobUrl = await renderPdf(pages, styles);
-            const blob = await fetch(blobUrl).then(r => r.blob());
-            const reader = new FileReader();
-            reader.onloadend = () => {
-              const base64Data = reader.result.split(',')[1];
-              const vscode = getVsCodeApi();
-              if (vscode) {
-                vscode.postMessage({
-                  type: "pdfBytesGenerated",
-                  data: base64Data,
-                  outputPath: msg.outputPath
-                });
-              }
-            };
-            reader.readAsDataURL(blob);
-          } catch (err) {
-            const vscode = getVsCodeApi();
-            if (vscode) {
-              vscode.postMessage({ type: "pdfError", message: err.message });
-            }
-          }
-        });
-      }
-    };
-    window.addEventListener("message", handleVsCodeMessage);
-
-    // If running in VS Code context, configure layout panels
+  // In VS Code the extension owns the save dialog; in the browser we download.
+  const runExport = async (format) => {
     const vscode = getVsCodeApi();
-    if (vscode || window.navigator.userAgent.includes("VSCode") || window.top !== window.self) {
-      setIsVsCode(true);
-      setView("editor");
-      setLeftOpen(false);
-      setRightOpen(true);
+    if (vscode) { vscode.postMessage({ type: "requestExport", format }); return; }
+    if (format === "pdf") { setPdfOpen(true); return; }
+    setBusy(format);
+    try {
+      const blob = await (format === "docx" ? buildDocxBlob() : buildHtmlBlob());
+      downloadBlob(blob, `${fileName || "document"}.${format}`);
+    } catch (err) {
+      console.error(err);
+      alert(`Export failed: ${err.message}`);
+    } finally {
+      setBusy("");
     }
-
-    return () => window.removeEventListener("message", handleVsCodeMessage);
-  }, [setMarkdown, setFileName]);
+  };
 
   // Popstate navigation syncing
   useEffect(() => {
     const handlePopState = () => {
-      setView(window.location.pathname === "/dashboard" ? "editor" : "landing");
+      if (!isVsCode) setView(window.location.pathname === "/dashboard" ? "editor" : "landing");
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
@@ -152,25 +139,11 @@ export default function App() {
   const blocks = useMemo(() => parseMarkdown(markdown), [markdown]);
 
   // Build heading→page map from paginated HTML (two-pass: updates after paginator runs)
-  const headingPageMap = useMemo(() => {
-    const map = {};
-    if (!pages || pages.length === 0) return map;
-    const parser = new DOMParser();
-    pages.forEach((pageHtml, idx) => {
-      const doc = parser.parseFromString(`<body>${pageHtml}</body>`, "text/html");
-      doc.querySelectorAll("[id]").forEach((el) => {
-        const tag = el.tagName.toLowerCase();
-        if (/^h[1-6]$/.test(tag)) {
-          map[el.id] = idx + 1;
-        }
-      });
-    });
-    return map;
-  }, [pages]);
+  const headingPageMap = useMemo(() => headingPages(pages), [pages]);
 
   const html = useMemo(
-    () => blocksToHtml(blocks, styles, { hrPageBreak, pageMap: headingPageMap, tocOptions }, elementOverrides),
-    [blocks, styles, hrPageBreak, elementOverrides, headingPageMap, tocOptions]
+    () => blocksToHtml(blocks, styles, { hrPageBreak, pageMap: headingPageMap, tocOptions, assetBase }, elementOverrides),
+    [blocks, styles, hrPageBreak, elementOverrides, headingPageMap, tocOptions, assetBase]
   );
 
 
@@ -351,6 +324,9 @@ export default function App() {
               {Object.entries(TEMPLATES).map(([k, t]) => (
                 <SelectItem key={k} value={k}>{t.name}</SelectItem>
               ))}
+              {Object.entries(customTemplates).map(([k, t]) => (
+                <SelectItem key={k} value={k}>{t.name}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
 
@@ -426,45 +402,38 @@ export default function App() {
           <Button
             variant="outline"
             size={isVsCode ? "icon" : "sm"}
-            className="h-8 gap-1.5 text-xs hover:text-red-500 hover:border-red-200"
-            title="Download PDF"
+            className="h-8 gap-1.5 text-xs"
+            title="Md2Docs: Share Link"
             onClick={() => {
               const vscode = getVsCodeApi();
-              if (vscode) {
-                vscode.postMessage({ type: 'exportPdf', styles, options: { hrPageBreak, showPageNumbers: true } });
-              } else {
-                setPdfOpen(true);
-              }
+              if (vscode) vscode.postMessage({ type: "requestShare" });
+              else setShareOpen(true);
             }}
           >
-            <FileText className="h-3.5 w-3.5" />
+            <Share2 className="h-3.5 w-3.5" />
+            {!isVsCode && "Share"}
+          </Button>
+
+          <Button
+            variant="outline"
+            size={isVsCode ? "icon" : "sm"}
+            className="h-8 gap-1.5 text-xs hover:text-red-500 hover:border-red-200"
+            title="Md2Docs: Save as PDF"
+            onClick={() => runExport("pdf")}
+          >
+            <PdfIcon className="h-4 w-4" />
             {!isVsCode && "PDF"}
           </Button>
 
           <Button
+            variant="outline"
             size={isVsCode ? "icon" : "sm"}
-            className="h-8 gap-1.5 text-xs bg-primary shadow-sm hover:shadow transition-all"
-            title="Download Word (.docx)"
-            onClick={() => {
-              const vscode = getVsCodeApi();
-              if (vscode) {
-                vscode.postMessage({ type: 'exportDocx', styles, options: { hrPageBreak, showPageNumbers: true } });
-              } else {
-                exportDocx(blocks, styles, fileName, { hrPageBreak }).then(async (doc) => {
-                  const blob = await Packer.toBlob(doc);
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = `${fileName}.docx`;
-                  document.body.appendChild(a);
-                  a.click();
-                  a.remove();
-                  setTimeout(() => URL.revokeObjectURL(url), 2000);
-                });
-              }
-            }}
+            className="h-8 gap-1.5 text-xs hover:text-blue-600 hover:border-blue-300"
+            title="Md2Docs: Save as Word (.docx)"
+            disabled={busy === "docx"}
+            onClick={() => runExport("docx")}
           >
-            <Download className="h-3.5 w-3.5" />
+            <WordIcon className="h-4 w-4" />
             {!isVsCode && "Word (.docx)"}
           </Button>
 
@@ -482,21 +451,10 @@ export default function App() {
               <div className="absolute right-0 top-full mt-1 hidden group-hover:flex group-focus-within:flex flex-col w-48 rounded-xl border border-border/80 bg-background/95 p-1.5 shadow-xl backdrop-blur-md z-50 animate-in fade-in zoom-in-95 duration-100">
                 <button
                   type="button"
-                  onClick={() => {
-                    const fullHtml = exportStandaloneHtml(html, styles, fileName, pages);
-                    const blob = new Blob([fullHtml], { type: "text/html" });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = `${fileName}.html`;
-                    document.body.appendChild(a);
-                    a.click();
-                    a.remove();
-                    setTimeout(() => URL.revokeObjectURL(url), 2000);
-                  }}
+                  onClick={() => runExport("html")}
                   className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-foreground hover:bg-muted text-left transition-colors"
                 >
-                  <Globe className="h-3.5 w-3.5 text-primary" />
+                  <HtmlIcon className="h-4 w-4" />
                   <div className="flex-1">
                     <div className="font-medium">Export HTML</div>
                     <div className="text-[9px] text-muted-foreground">Standalone web page</div>
@@ -505,7 +463,7 @@ export default function App() {
 
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => printDocument()}
                   className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-foreground hover:bg-muted text-left transition-colors"
                 >
                   <Printer className="h-3.5 w-3.5 text-blue-500" />
@@ -638,6 +596,7 @@ export default function App() {
 
       </div>
 
+      <ShareDialog open={shareOpen} onOpenChange={setShareOpen} baseUrl={shareBase} />
       <PdfDialog open={pdfOpen} onOpenChange={setPdfOpen} />
       <TemplatesDialog open={templatesOpen} onOpenChange={setTemplatesOpen} />
     </div>

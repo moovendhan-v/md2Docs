@@ -4,9 +4,9 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Download, Loader2 } from "lucide-react";
 import { useDocStore } from "@/store/useDocStore";
-import { renderPdf, downloadBlobUrl } from "@/lib/exportPdf";
+import { buildPdfBlob, downloadBlob } from "@/lib/exportActions";
 
-/* Renders the PDF in-app (from the same page slices as the preview),
+/* Renders the PDF in-app (from the preview pages),
    shows it in a viewer, then lets you download the file. */
 export default function PdfDialog({ open, onOpenChange }) {
   const [url, setUrl] = useState(null);
@@ -14,20 +14,21 @@ export default function PdfDialog({ open, onOpenChange }) {
   const [loading, setLoading] = useState(false);
   const fileName = useDocStore((s) => s.fileName);
   const urlRef = useRef(null);
+  const blobRef = useRef(null);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
-    const { pages, styles } = useDocStore.getState();
-    renderPdf(pages, styles)
-      .then((blobUrl) => {
-        if (cancelled) { URL.revokeObjectURL(blobUrl); return; }
-        urlRef.current = blobUrl;
-        setUrl(blobUrl);
+    buildPdfBlob()
+      .then((blob) => {
+        if (cancelled) return;
+        urlRef.current = URL.createObjectURL(blob);
+        blobRef.current = blob;
+        setUrl(urlRef.current);
       })
-      .catch(() => !cancelled && setError("PDF rendering failed. Try again."))
+      .catch((err) => { console.error(err); if (!cancelled) setError(`PDF rendering failed: ${err.message}`); })
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
@@ -41,7 +42,7 @@ export default function PdfDialog({ open, onOpenChange }) {
       <DialogContent className="max-w-4xl">
         <div className="flex items-center justify-between pr-8">
           <DialogTitle>PDF preview — {fileName}.pdf</DialogTitle>
-          <Button size="sm" className="h-8 gap-1.5 text-xs" disabled={!url} onClick={() => downloadBlobUrl(url, fileName)}>
+          <Button size="sm" className="h-8 gap-1.5 text-xs" disabled={!url} onClick={() => downloadBlob(blobRef.current, `${fileName || "document"}.pdf`)}>
             <Download className="h-3.5 w-3.5" /> Download PDF
           </Button>
         </div>

@@ -3,63 +3,82 @@
 
 import { MarkdownBlock, MarkdownRun } from "../types";
 
-// Matches:
-// 1. Math block / inline: $...$
-// 2. Footnote reference: [^id]
-// 3. Bold: **...**
-// 4. Italic: *...*
-// 5. Code: `...`
-// 6. Linked image: [![alt](src)](href)
-// 7. Image: ![alt](src)
-// 8. Link: [text](href)
-const INLINE_RE = /(\$([^\$\n]+)\$)|(\[\^([a-zA-Z0-9_-]+)\])|(\*\*([^*]+)\*\*)|(\*([^*]+)\*)|(`([^`]+)`)|(!\[([^\]]*)\]\(([^)]+)\)\]\(([^)]+)\))|(!\[([^\]]*)\]\(([^)]+)\))|(\[([^\]]+)\]\(([^)]+)\))/g;
+/* Inline alternatives, in priority order. Named groups keep this readable. */
+const URL_PART = String.raw`(?:[^()\s]|\([^()\s]*\))+`;
+const TITLE = String.raw`(?:\s+"[^"]*")?`;
+const INLINE_RE = new RegExp(
+  [
+    String.raw`\\(?<esc>[\\\x60*_{}\[\]()#+\-.!~|<>$])`,
+    String.raw`(?<ticks>\x60+)(?<code>[\s\S]*?[^\x60])\k<ticks>(?!\x60)`,
+    String.raw`\$(?<math>[^\s$](?:[^$\n]*?[^\s$])?)\$(?!\d)`,
+    String.raw`\[\^(?<fn>[\w-]+)\]`,
+    String.raw`\[!\[(?<lalt>[^\]]*)\]\((?<lsrc>${URL_PART})${TITLE}\)\]\((?<lhref>${URL_PART})${TITLE}\)`,
+    String.raw`!\[(?<alt>[^\]]*)\]\((?<src>${URL_PART})${TITLE}\)`,
+    String.raw`\[(?<label>(?:[^\[\]]|\[[^\]]*\])+)\]\((?<href>${URL_PART})${TITLE}\)`,
+    String.raw`<(?<auto>(?:https?:\/\/|mailto:)[^\s>]+)>`,
+    String.raw`(?<br><br\s*\/?>)`,
+    String.raw`\*\*\*(?<bi>\S(?:[\s\S]*?\S)?)\*\*\*`,
+    String.raw`\*\*(?<b1>\S(?:[\s\S]*?\S)??)\*\*`,
+    String.raw`(?<![\p{L}\p{N}_])__(?<b2>\S(?:[\s\S]*?\S)??)__(?![\p{L}\p{N}_])`,
+    String.raw`~~(?<del>\S(?:[\s\S]*?\S)??)~~`,
+    String.raw`\*(?<i1>[^\s*](?:(?:\*\*[^*]+\*\*|[^*])*?[^\s*])?)\*(?!\*)`,
+    String.raw`(?<![\p{L}\p{N}_])_(?<i2>[^\s_](?:[\s\S]*?[^\s_])??)_(?![\p{L}\p{N}_])`,
+    String.raw`(?<url>(?<![\w/="'])https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"*_~])`,
+  ].join("|"),
+  "gu"
+);
 
 export function parseInline(text: string, flags: any = {}): MarkdownRun[] {
   const runs: MarkdownRun[] = [];
-  const re = new RegExp(INLINE_RE.source, "g");
+  const re = new RegExp(INLINE_RE.source, "gu");
   let last = 0;
   let m;
-  while ((m = re.exec(text)) !== null) {
-    if (m.index > last) runs.push({ t: "text", text: text.slice(last, m.index), ...flags });
-    if (m[1]) {
-      // $math$
-      runs.push({ t: "math", math: m[2], text: m[2], ...flags });
-    } else if (m[3]) {
-      // [^id] footnote ref
-      runs.push({ t: "footnote-ref", footnoteId: m[4], text: `[${m[4]}]`, ...flags });
-    } else if (m[5]) {
-      runs.push(...parseInline(m[6], { ...flags, bold: true }));
-    } else if (m[7]) {
-      runs.push(...parseInline(m[8], { ...flags, italic: true }));
-    } else if (m[9]) {
-      runs.push({ t: "code", text: m[10], ...flags });
-    } else if (m[11]) {
-      // [![alt](imgSrc)](href)  — badge / linked image
-      runs.push({ t: "linked-image", text: m[12], src: m[13], href: m[14], ...flags });
-    } else if (m[15]) {
-      // ![alt](src)
-      runs.push({ t: "image", text: m[16], src: m[17], ...flags });
-    } else if (m[18]) {
-      // [text](href)
-      runs.push({ t: "link", text: m[19], href: m[20], ...flags });
+  const plain = (t: string) => {
+    if (!t) return;
+    const prev: any = runs[runs.length - 1];
+    if (prev?.plain) prev.text += t;
+    else runs.push({ t: "text", text: t, ...flags, plain: true } as any);
+  };
+  const link = (label: string, href: string) => {
+    for (const r of parseInline(label, flags)) {
+      runs.push(r.t === "text" ? { ...r, t: "link", href } : r);
     }
+  };
+  while ((m = re.exec(text)) !== null) {
+    plain(text.slice(last, m.index));
     last = re.lastIndex;
+    const g = m.groups as any;
+    if (g.esc !== undefined) plain(g.esc);
+    else if (g.code !== undefined) {
+      const c = /^ .*[^ ].* $/.test(g.code) ? g.code.slice(1, -1) : g.code;
+      runs.push({ t: "code", text: c, ...flags });
+    } else if (g.math !== undefined) runs.push({ t: "math", math: g.math, text: g.math, ...flags });
+    else if (g.fn !== undefined) runs.push({ t: "footnote-ref", footnoteId: g.fn, text: `[${g.fn}]`, ...flags });
+    else if (g.lsrc !== undefined) runs.push({ t: "linked-image", text: g.lalt, src: g.lsrc, href: g.lhref, ...flags });
+    else if (g.src !== undefined) runs.push({ t: "image", text: g.alt, src: g.src, ...flags });
+    else if (g.href !== undefined) link(g.label, g.href);
+    else if (g.auto !== undefined) runs.push({ t: "link", text: g.auto.replace(/^mailto:/, ""), href: g.auto, ...flags });
+    else if (g.url !== undefined) runs.push({ t: "link", text: g.url, href: g.url, ...flags });
+    else if (g.br !== undefined) plain("\n");
+    else if (g.bi !== undefined) runs.push(...parseInline(g.bi, { ...flags, bold: true, italic: true }));
+    else if (g.b1 ?? g.b2) runs.push(...parseInline(g.b1 ?? g.b2, { ...flags, bold: true }));
+    else if (g.del !== undefined) runs.push(...parseInline(g.del, { ...flags, strike: true }));
+    else runs.push(...parseInline(g.i1 ?? g.i2, { ...flags, italic: true }));
   }
-  if (last < text.length) runs.push({ t: "text", text: text.slice(last), ...flags });
+  plain(text.slice(last));
+  runs.forEach((r: any) => delete r.plain);
   return runs;
 }
 
+export const plainText = (runs: MarkdownRun[] = []) => runs.map((r) => r.text || "").join("");
+
 /* GitHub-style slugs so [link](#some-heading) anchors resolve. */
 function slugify(text: string, used: Set<string>) {
-  let slug = text.toLowerCase().trim()
-    .replace(/[^\w\s-]/g, "")
-    .replace(/[\s_]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  if (used.has(slug)) {
-    let n = 1;
-    while (used.has(`${slug}-${n}`)) n++;
-    slug = `${slug}-${n}`;
-  }
+  const base = text.toLowerCase().trim()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .replace(/\s/g, "-") || "section";
+  let slug = base;
+  for (let n = 1; used.has(slug); n++) slug = `${base}-${n}`;
   used.add(slug);
   return slug;
 }
@@ -67,6 +86,19 @@ function slugify(text: string, used: Set<string>) {
 const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const TASK_RE = /^\[([ xX])\]\s+(.*)$/;
 const FOOTNOTE_DEF_RE = /^\[\^([a-zA-Z0-9_-]+)\]:\s+(.*)$/;
+
+const HR_RE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
+const FENCE_RE = /^\\?(`{3,}|~{3,})\s*([^`]*)$/;
+const TABLE_SEP_RE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+const isTableStart = (lines: string[], i: number) =>
+  lines[i].includes("|") && i + 1 < lines.length && lines[i + 1].includes("-") &&
+  (lines[i + 1].includes("|") || /^\s*\|/.test(lines[i])) && TABLE_SEP_RE.test(lines[i + 1]);
+
+/* Split a table row on unescaped pipes; outer pipes are optional. */
+const splitRow = (l: string) =>
+  l.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/)
+    .map((c) => c.trim().replace(/\\\|/g, "|"));
 
 // HTML block-level tags that should be passed through verbatim
 const BLOCK_HTML_RE = /^<(div|img|table|thead|tbody|tr|td|th|section|article|header|footer|figure|figcaption|details|summary|br|hr|p|ul|ol|li|blockquote|pre|h[1-6]|sub|sup)[\s>\/]/i;
@@ -80,6 +112,12 @@ export function parseMarkdown(md: string): MarkdownBlock[] {
   let firstH1 = true;
   let lastWasEmpty = false;
 
+  // YAML front matter is metadata, not document content
+  if (lines[0]?.trim() === "---" && /^[\w-]+\s*:/.test(lines[1] || "")) {
+    const end = lines.findIndex((l, n) => n > 0 && /^(---|\.\.\.)\s*$/.test(l));
+    if (end > 0) i = end + 1;
+  }
+
   while (i < lines.length) {
     const line = lines[i];
 
@@ -92,6 +130,14 @@ export function parseMarkdown(md: string): MarkdownBlock[] {
       continue;
     }
     lastWasEmpty = false;
+
+    // HTML comments are invisible
+    if (line.trim().startsWith("<!--")) {
+      while (i < lines.length && !lines[i].includes("-->")) i++;
+      const rest = (lines[i] || "").split("-->").slice(1).join("-->");
+      if (rest.trim()) lines[i] = rest; else i++;
+      continue;
+    }
 
     // Footnote definition: [^id]: Text
     const fnMatch = line.match(FOOTNOTE_DEF_RE);
@@ -160,13 +206,19 @@ export function parseMarkdown(md: string): MarkdownBlock[] {
     }
 
     // fenced code block
-    const trimmedCodeLine = line.trim().replace(/^\\/, "");
-    if (trimmedCodeLine.startsWith("```")) {
-      const lang = trimmedCodeLine.replace(/^```/, "").trim().toLowerCase();
+    const fence = line.trim().match(FENCE_RE);
+    if (fence) {
+      const marker = fence[1];
+      const lang = fence[2].trim().split(/\s+/)[0].toLowerCase();
+      const indent = line.length - line.trimStart().length;
+      const closes = (l: string) => {
+        const t = l.trim().replace(/^\\/, "");
+        return t.startsWith(marker) && t === marker[0].repeat(t.length);
+      };
       const buf = [];
       i++;
-      while (i < lines.length && !lines[i].trim().replace(/^\\/, "").startsWith("```")) {
-        buf.push(lines[i]);
+      while (i < lines.length && !closes(lines[i])) {
+        buf.push(lines[i].replace(new RegExp(`^ {0,${indent}}`), ""));
         i++;
       }
       i++;
@@ -179,22 +231,19 @@ export function parseMarkdown(md: string): MarkdownBlock[] {
     }
 
     // heading
-    const h = line.match(/^(#{1,6})\s+(.*)$/);
+    const h = line.match(/^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/);
     if (h) {
       const level = h[1].length;
       const isTitle = level === 1 && firstH1;
       if (isTitle) firstH1 = false;
-      blocks.push({
-        type: "heading", level, isTitle,
-        id: slugify(h[2], slugs),
-        inline: parseInline(h[2]),
-      });
+      const inline = parseInline(h[2]);
+      blocks.push({ type: "heading", level, isTitle, id: slugify(plainText(inline), slugs), inline });
       i++;
       continue;
     }
 
     // horizontal rule
-    if (line === "---") {
+    if (HR_RE.test(line)) {
       blocks.push({ type: "hr" });
       i++;
       continue;
@@ -232,63 +281,85 @@ export function parseMarkdown(md: string): MarkdownBlock[] {
     }
 
     // table
-    if (line.includes("|") && i + 1 < lines.length && /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(lines[i + 1])) {
-      const parseRow = (l: string) => l.split("|").slice(1, -1).map(c => parseInline(c.trim()));
-      const headers = parseRow(line);
-
-      // Parse alignments from separator row (e.g. :---:)
-      const alignRow = lines[i + 1].trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
-      const alignments = alignRow.map((col) => {
+    if (isTableStart(lines, i)) {
+      const headers = splitRow(line).map((c) => parseInline(c));
+      const alignments = splitRow(lines[i + 1]).map((col) => {
         const left = col.startsWith(":");
         const right = col.endsWith(":");
         if (left && right) return "center";
         if (right) return "right";
-        return "left";
+        return left ? "left" : undefined;
       });
-
       i += 2;
       const rows = [];
       while (i < lines.length && lines[i].includes("|") && lines[i].trim() !== "") {
-        rows.push(parseRow(lines[i]));
+        const cells = splitRow(lines[i]);
+        rows.push(headers.map((_, c) => parseInline(cells[c] || "")));
         i++;
       }
       blocks.push({ type: "table", headers, rows, alignments });
       continue;
     }
 
-    // lists & task lists
-    const lm = line.match(LIST_RE);
-    if (lm) {
-      const ordered = /\d/.test(lm[2]);
-      const start = ordered ? parseInt(lm[2], 10) || 1 : 1;
-      const items = [];
+    // lists & task lists (any nesting depth)
+    if (LIST_RE.test(line)) {
+      const root: any = { type: "list", items: [] };
+      const stack: Array<{ indent: number; list: any }> = [];
+      let lastItem: any = null;
+
       while (i < lines.length) {
         const m2 = lines[i].match(LIST_RE);
-        if (!m2) break;
-        const indent = m2[1].length;
-        let content = m2[3];
-        const isOrdered = /\d/.test(m2[2]);
+        if (!m2 || HR_RE.test(lines[i])) {
+          const next = lines[i];
+          if (next.trim() === "") {
+            // a blank line only continues the list if another item or indented text follows
+            const after = lines[i + 1] || "";
+            if (LIST_RE.test(after) || (/^\s{2,}\S/.test(after) && !FENCE_RE.test(after.trim()))) { i++; continue; }
+            break;
+          }
+          if (lastItem && /^\s{2,}\S/.test(next) && !FENCE_RE.test(next.trim())) {
+            lastItem.raw += "\n" + next.trim();
+            i++;
+            continue;
+          }
+          break;
+        }
 
-        // Check if task checkbox
-        let checked: boolean | undefined = undefined;
+        const indent = m2[1].replace(/\t/g, "    ").length;
+        const ordered = /\d/.test(m2[2]);
+        const num = ordered ? parseInt(m2[2], 10) : 1;
+        let content = m2[3];
+        let checked: boolean | undefined;
         const tm = content.match(TASK_RE);
         if (tm) {
           checked = tm[1].toLowerCase() === "x";
           content = tm[2];
         }
 
-        if (indent >= 2 && items.length > 0) {
-          const parent = items[items.length - 1];
-          if (!parent.children) {
-            parent.children = { ordered: isOrdered, start: isOrdered ? parseInt(m2[2], 10) || 1 : 1, items: [] };
-          }
-          parent.children.items.push({ inline: parseInline(content), checked });
+        if (!stack.length) {
+          Object.assign(root, { ordered, start: num });
+          stack.push({ indent, list: root });
+        } else if (indent >= stack[stack.length - 1].indent + 2 && lastItem) {
+          lastItem.children = { ordered, start: num, items: [] };
+          stack.push({ indent, list: lastItem.children });
         } else {
-          items.push({ inline: parseInline(content), checked, children: null });
+          while (stack.length > 1 && indent < stack[stack.length - 1].indent) stack.pop();
+          // switching between bullets and numbers at the top level starts a new list
+          if (stack.length === 1 && ordered !== root.ordered) break;
         }
+
+        lastItem = { raw: content, checked, children: null };
+        stack[stack.length - 1].list.items.push(lastItem);
         i++;
       }
-      blocks.push({ type: "list", ordered, start, items });
+
+      const finish = (list: any) => list.items.forEach((it: any) => {
+        it.inline = parseInline(it.raw);
+        delete it.raw;
+        if (it.children) finish(it.children);
+      });
+      finish(root);
+      blocks.push(root);
       continue;
     }
 
@@ -298,13 +369,15 @@ export function parseMarkdown(md: string): MarkdownBlock[] {
     while (
       i < lines.length &&
       lines[i].trim() !== "" &&
-      !/^(#{1,6}\s|>|```|\$\$)/.test(lines[i]) &&
+      !/^\s*(#{1,6}\s|>|\$\$|```|~~~)/.test(lines[i]) &&
       !LIST_RE.test(lines[i]) &&
-      !lines[i].includes("|") &&
-      !lines[i].trim().startsWith("<") &&
+      !HR_RE.test(lines[i]) &&
+      !isTableStart(lines, i) &&
+      !BLOCK_HTML_RE.test(lines[i].trim()) &&
       !FOOTNOTE_DEF_RE.test(lines[i])
     ) { buf.push(lines[i]); i++; }
-    blocks.push({ type: "paragraph", inline: parseInline(buf.join("\n")) });
+    // trailing two spaces / backslash are explicit breaks; newlines are kept either way
+    blocks.push({ type: "paragraph", inline: parseInline(buf.map((l) => l.replace(/(\\|\s+)$/, "")).join("\n")) });
   }
 
   // Append footnotes section at the end if any were defined

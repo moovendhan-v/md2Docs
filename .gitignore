@@ -13,3 +13,6 @@ vscode-extension/md-to-docs-*
 # Env files
 .env
 .env*.local
+
+# extension build scratch
+.tmp/
