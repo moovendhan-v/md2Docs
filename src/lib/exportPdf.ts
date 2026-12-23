@@ -1,9 +1,10 @@
 //@ts-nocheck
 /* The PDF is a picture of the preview: each on-screen page is cloned (at 100%
-   zoom) and captured, so the two cannot drift apart. */
+   zoom) and captured, so the two cannot drift apart. Invisible text goes on top. */
 import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
 import { fetchAsDataUrl } from "./images";
+import { addTextLayer } from "./pdfText";
 
 /* Copies of the preview's page nodes, parked off screen. */
 export function clonePages(host) {
@@ -91,6 +92,7 @@ export async function renderPdf(styles) {
       const canvas = await capture(page, styles.page.bg);
       if (i > 0) pdf.addPage();
       pdf.addImage(canvas.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, pw, ph);
+      addTextLayer(pdf, page);
 
       // clickable links on top of the picture
       const box = page.getBoundingClientRect();
