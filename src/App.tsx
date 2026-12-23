@@ -290,7 +290,7 @@ function Editor({ embedded }) {
       )}
 
       {/* ── Top bar ── */}
-      <header className="sticky top-0 z-50 flex items-center gap-3 border-b bg-background/80 px-4 py-2.5 backdrop-blur-md shrink-0">
+      <header className="sticky top-0 z-50 flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-background/80 px-4 py-2.5 backdrop-blur-md shrink-0">
         {/* Logo */}
         {!isVsCode && (
           <>
@@ -345,7 +345,7 @@ function Editor({ embedded }) {
           )}
         </div>
 
-        <div className="ml-auto flex items-center gap-1.5">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
           {!isVsCode && (
             <>
               {/* Left panel toggle */}
@@ -417,25 +417,25 @@ function Editor({ embedded }) {
 
           <Button
             variant="outline"
-            size={isVsCode ? "icon" : "sm"}
+            size="sm"
             className="h-8 gap-1.5 text-xs hover:text-red-500 hover:border-red-200"
             title="Md2Docs: Save as PDF"
             onClick={() => runExport("pdf")}
           >
             <PdfIcon className="h-4 w-4" />
-            {!isVsCode && "PDF"}
+            PDF
           </Button>
 
           <Button
             variant="outline"
-            size={isVsCode ? "icon" : "sm"}
+            size="sm"
             className="h-8 gap-1.5 text-xs hover:text-blue-600 hover:border-blue-300"
             title="Md2Docs: Save as Word (.docx)"
             disabled={busy === "docx"}
             onClick={() => runExport("docx")}
           >
             <WordIcon className="h-4 w-4" />
-            {!isVsCode && "Word (.docx)"}
+            {isVsCode ? "Word" : "Word (.docx)"}
           </Button>
 
           {!isVsCode && (
