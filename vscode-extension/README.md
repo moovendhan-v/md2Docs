@@ -20,6 +20,10 @@ Visit the website at [md2docs.cybertechmind.com](https://md2docs.cybertechmind.c
 
 [![Md2Docs Alternative Banner](https://cdn.jsdelivr.net/gh/moovendhan-v/md2Docs@refs/heads/main/vscode-extension/assets/banner2.png)](https://md2docs.cybertechmind.com)
 
+- **Searchable PDFs**: Text in exported PDFs can be selected, copied and searched (Latin scripts).
+- **Cover Page**: Turn it on under Design → Styles.
+- **Your Word Styles**: In the Templates tab, load a `.docx` or `.dotx` to use its fonts, colours, margins and header.
+- **Combine Files**: Right-click a folder, or several Markdown files, to export them as one document.
 - **Compact Mode**: The **Compact** button under the preview fits a document onto fewer pages, in the preview and in exports.
 - **Share Links**: Send a view-only link that carries the document inside it, with optional expiry and password. Open one with **Md2Docs: Open Shared Link**, or in any browser.
 

@@ -14,6 +14,7 @@ import PdfDialog from "@/components/PdfDialog";
 import TemplatesDialog from "@/components/TemplatesDialog";
 import TemplateGallery from "@/components/TemplateGallery";
 import CustomizePanel from "@/components/CustomizePanel";
+import { combineMarkdown, byPath } from "@/lib/combine";
 import LandingPage from "@/components/LandingPage";
 import MarkdownEditor from "@/components/MarkdownEditor";
 
@@ -227,7 +228,16 @@ function Editor({ embedded }) {
     reader.readAsText(file);
   };
 
-  const onUpload = (e) => { loadFile(e.target.files?.[0]); e.target.value = ""; };
+  const onUpload = async (e) => {
+    const files = Array.from(e.target.files || []).filter((f) => /\.(md|markdown|txt)$/i.test(f.name));
+    e.target.value = "";
+    if (files.length < 2) return loadFile(files[0]);
+    const sources = await Promise.all(files.map(async (f) => ({ path: f.name, text: await f.text() })));
+    const text = combineMarkdown(sources.sort(byPath));
+    setFileName("combined");
+    setMarkdown(text);
+    pushHistory(text);
+  };
 
   const onDragEnter = (e) => { e.preventDefault(); dragDepth.current++; setDragging(true); };
   const onDragLeave = (e) => { e.preventDefault(); if (--dragDepth.current <= 0) { dragDepth.current = 0; setDragging(false); } };
@@ -376,7 +386,7 @@ function Editor({ embedded }) {
               <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => fileRef.current?.click()}>
                 <Upload className="h-3.5 w-3.5" /> Upload
               </Button>
-              <input ref={fileRef} type="file" accept=".md,.markdown,.txt" className="hidden" onChange={onUpload} />
+              <input ref={fileRef} type="file" multiple accept=".md,.markdown,.txt" className="hidden" onChange={onUpload} />
 
               <div className="h-5 w-px bg-border mx-1" />
 

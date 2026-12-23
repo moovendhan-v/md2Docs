@@ -32,6 +32,7 @@ const root = createRoot(document.getElementById("root"));
 if (mode !== "shared") {
   useDocStore.subscribe((state, previous) => {
     if (state.compact !== previous.compact) vscode.postMessage({ type: "compact", value: state.compact });
+    if (state.cover !== previous.cover) vscode.postMessage({ type: "cover", value: state.cover });
   });
 }
 
@@ -40,6 +41,7 @@ window.addEventListener("message", async ({ data: msg }) => {
   if (msg.type === "init") {
     // the extension keeps the choice, so command exports use it too
     store.setCompact(Boolean(msg.compact), false);
+    if (msg.cover) store.setCover(msg.cover, false);
     if (msg.templateKey) store.setTemplate(msg.templateKey);
   } else if (msg.type === "share") {
     root.render(<SharedView token={msg.token} />);

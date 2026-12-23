@@ -6,6 +6,7 @@ import * as path from "path";
 import * as fs from "fs";
 import { TEMPLATES } from "../../src/lib/templates";
 import { readShareToken } from "../../src/lib/share";
+import { combineMarkdown, byPath } from "../../src/lib/combine";
 
 const FORMATS = {
   docx: { label: "Word document", filter: "Word Document" },
@@ -91,6 +92,11 @@ class MarkdownView {
   /* Sends the editor buffer, so unsaved changes are previewed and exported. */
   async send(reset = false) {
     if (!this.uri) return;
+    if (this.content !== undefined) {
+      const assetBase = this.webview.asWebviewUri(vscode.Uri.joinPath(this.uri, "..")).toString() + "/";
+      await this.webview.postMessage({ type: "document", markdown: this.content, fileName: baseName(this.uri), assetBase, reset });
+      return;
+    }
     const uri = this.uri;
     const doc = await vscode.workspace.openTextDocument(uri);
     const assetBase = uri.scheme === "untitled" ? "" : this.webview.asWebviewUri(vscode.Uri.joinPath(uri, "..")).toString() + "/";
@@ -102,11 +108,13 @@ class MarkdownView {
       await this.webview.postMessage({ type: "share", token: this.shareToken });
       this.markReady();
     } else if (msg.type === "ready") {
-      await this.webview.postMessage({ type: "init", templateKey: this.templateKey, compact: this.context.globalState.get("compact", false) });
+      await this.webview.postMessage({ type: "init", templateKey: this.templateKey, compact: this.context.globalState.get("compact", false), cover: this.context.globalState.get("cover") });
       await this.send(true);
       this.markReady();
     } else if (msg.type === "compact") {
       await this.context.globalState.update("compact", msg.value);
+    } else if (msg.type === "cover") {
+      await this.context.globalState.update("cover", msg.value);
     } else if (msg.type === "requestExport") {
       await this.export(msg.format, msg.name);
     } else if (msg.type === "requestShare") {
@@ -237,6 +245,11 @@ async function exportCommand(context, format, arg) {
   const target = await askWhereToSave(uri, format);
   if (!target) return;
 
+  await runExport(context, format, uri, template, target);
+}
+
+/* Renders in a temporary preview beside the editor; `content` replaces the file's text. */
+async function runExport(context, format, uri, template, target, content) {
   await save(target, format, async () => {
     const panel = vscode.window.createWebviewPanel(
       "md-to-docs.export",
@@ -245,6 +258,7 @@ async function exportCommand(context, format, arg) {
       { enableScripts: true, retainContextWhenHidden: true }
     );
     const view = new MarkdownView(context, panel.webview, "export", uri, template.key);
+    view.content = content;
     const closed = panel.onDidDispose(() => view.dispose());
     try {
       const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("The exporter did not start")), 60000));
@@ -256,6 +270,64 @@ async function exportCommand(context, format, arg) {
       panel.dispose();
     }
   });
+}
+
+/* Markdown files under the chosen files and folders, in name order. */
+async function markdownUnder(uris) {
+  const found = new Map();
+  const visit = async (uri) => {
+    const { type } = await vscode.workspace.fs.stat(uri);
+    if (type & vscode.FileType.Directory) {
+      if (type & vscode.FileType.SymbolicLink) return;
+      for (const [name] of await vscode.workspace.fs.readDirectory(uri)) {
+        if (name !== "node_modules" && !name.startsWith(".")) await visit(vscode.Uri.joinPath(uri, name));
+      }
+    } else if (/\.(md|markdown)$/i.test(uri.path)) {
+      found.set(uri.toString(), uri);
+    }
+  };
+  for (const uri of uris) await visit(uri);
+  return [...found.values()];
+}
+
+async function combineCommand(context, arg, selection) {
+  let uris = selection?.length ? selection : arg instanceof vscode.Uri ? [arg] : undefined;
+  uris ||= await vscode.window.showOpenDialog({
+    canSelectFiles: true, canSelectFolders: true, canSelectMany: true, openLabel: "Combine",
+  });
+  if (!uris?.length) return;
+  const files = await markdownUnder(uris);
+  if (!files.length) {
+    vscode.window.showErrorMessage("Md2Docs: No Markdown files there.");
+    return;
+  }
+
+  // the folder all of them live in, so relative pictures still resolve
+  const folders = files.map((f) => path.posix.dirname(f.path).split("/"));
+  let shared = folders[0];
+  for (const parts of folders) {
+    let n = 0;
+    while (n < shared.length && shared[n] === parts[n]) n++;
+    shared = shared.slice(0, n);
+  }
+  const root = files[0].with({ path: shared.join("/") || "/" });
+
+  const sources = await Promise.all(files.map(async (uri) => ({
+    path: path.posix.relative(root.path, uri.path),
+    text: (await vscode.workspace.openTextDocument(uri)).getText(),
+  })));
+  sources.sort(byPath);
+
+  const format = await vscode.window.showQuickPick(
+    [{ label: "Word", key: "docx" }, { label: "PDF", key: "pdf" }, { label: "HTML", key: "html" }],
+    { placeHolder: `Combine ${files.length} files into…` }
+  );
+  if (!format) return;
+  const template = await pickTemplate();
+  if (!template) return;
+  const source = vscode.Uri.joinPath(root, `${path.posix.basename(root.path) || "combined"}.md`);
+  const target = await askWhereToSave(source, format.key);
+  if (target) await runExport(context, format.key, source, template, target, combineMarkdown(sources));
 }
 
 export function activate(context) {
@@ -321,6 +393,8 @@ export function activate(context) {
       await view.ready;
       await view.share();
     }),
+
+    vscode.commands.registerCommand("md-to-docs.combine", (arg, selection) => combineCommand(context, arg, selection)),
 
     vscode.commands.registerCommand("md-to-docs.openShared", async () => {
       const link = await vscode.window.showInputBox({

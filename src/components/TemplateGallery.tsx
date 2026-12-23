@@ -3,7 +3,7 @@ import { useState } from "react";
 import { TEMPLATES } from "@/lib/templates";
 import { useDocStore } from "@/store/useDocStore";
 import { cn } from "@/lib/utils";
-import { Check, Plus, Trash2 } from "lucide-react";
+import { Check, Plus, Trash2, FileUp } from "lucide-react";
 import TemplateBuilderDialog from "./TemplateBuilderDialog";
 
 /* Visual template cards — a miniature document drawn with each template's
@@ -118,6 +118,25 @@ export default function TemplateGallery({ columns = 1, onSelect }) {
   const deleteCustomTemplate = useDocStore((s) => s.deleteCustomTemplate);
   const [builderOpen, setBuilderOpen] = useState(false);
 
+  const saveCustomTemplate = useDocStore((s) => s.saveCustomTemplate);
+  const [importError, setImportError] = useState("");
+
+  const importWord = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setImportError("");
+    try {
+      const { templateFromDocx } = await import("@/lib/importDocx");
+      const template = await templateFromDocx(await file.arrayBuffer(), file.name);
+      saveCustomTemplate(template);
+      handleSelect(template.id);
+    } catch (err) {
+      console.error(err);
+      setImportError("Couldn't read that file. Use a .docx or .dotx.");
+    }
+  };
+
   const handleSelect = (key) => {
     setTemplate(key);
     if (onSelect) onSelect(key);
@@ -136,6 +155,12 @@ export default function TemplateGallery({ columns = 1, onSelect }) {
       >
         <Plus className="w-4 h-4" /> Create Custom Template
       </button>
+
+      <label className="w-full py-2 px-4 border border-dashed rounded-lg text-sm font-medium flex items-center justify-center gap-2 hover:bg-muted/50 transition-colors cursor-pointer">
+        <FileUp className="w-4 h-4" /> Use styles from a Word file
+        <input type="file" accept=".docx,.dotx" className="hidden" onChange={importWord} />
+      </label>
+      {importError && <p className="px-1 text-xs text-destructive">{importError}</p>}
 
       <div className={cn("grid gap-3", columns === 2 ? "grid-cols-2" : columns === 3 ? "grid-cols-3" : "grid-cols-1")}>
         {Object.entries(allTemplates).map(([key, t]) => {
