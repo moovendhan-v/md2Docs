@@ -62,7 +62,7 @@ export async function capture(node, background) {
   try {
     return await html2canvas(node, {
       scale: 2,
-      backgroundColor: background || "#ffffff",
+      backgroundColor: background === "transparent" ? null : background || "#ffffff",
       logging: false,
       useCORS: true,
       imageTimeout: 8000,

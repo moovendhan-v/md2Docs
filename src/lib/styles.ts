@@ -1,10 +1,12 @@
 import { getPageGeometry } from "./page";
+import { cleanElements } from "./layers";
 
 /* The template builder saves header / footer / watermark in its own shape.
    Translate to what the preview and exporters read; also fixes saved templates. */
 export function normalizeStyles(source: any) {
   const st = JSON.parse(JSON.stringify(source));
   const { header, footer, watermark } = st;
+  if (st.elements) st.elements = cleanElements(st.elements);
   if (watermark?.text && watermark.enabled === undefined) watermark.enabled = true;
   if (header && header.enabled === undefined && (header.text || header.logoUrl)) {
     Object.assign(header, { enabled: true, leftText: header.text || "", rightText: "", showRule: Boolean(header.borderBottom) });
@@ -23,7 +25,8 @@ export function compactStyles(source: any) {
   const st = JSON.parse(JSON.stringify(source));
   const margin = getPageGeometry(st.page.margin || "normal");
   st.page.compact = true;
-  st.page.margin = {
+  // a designed page keeps its margins, or the text would run into what was placed
+  if (!st.elements?.length) st.page.margin = {
     top: Math.min(margin.marginTop, 48), bottom: Math.min(margin.marginBottom, 48),
     left: Math.min(margin.marginLeft, 52), right: Math.min(margin.marginRight, 52),
   };

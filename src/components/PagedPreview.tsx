@@ -6,6 +6,7 @@ import { getPageGeometry } from "@/lib/page";
 import { baseStyle } from "@/lib/renderHtml";
 import { fillMermaid, prepareMermaid } from "@/lib/mermaid";
 import { renderCoverPageHtml } from "@/lib/coverPage";
+import { layerHtml, today } from "@/lib/layers";
 import { paginate } from "@/lib/paginate";
 import { getVsCodeApi } from "@/lib/vscode";
 import { interpolate, pageLabel } from "@/lib/chrome";
@@ -348,6 +349,14 @@ export default function PagedPreview({ html: source, readOnly = false }) {
                       }}
                     />
                   )}
+                  {/* Template elements: logos, text and boxes placed in the designer */}
+                  {styles.elements?.length > 0 && !(hasCover && i === 0) && (
+                    <div
+                      style={{ position: "absolute", inset: 0, zIndex: 1, pointerEvents: "none" }}
+                      dangerouslySetInnerHTML={{ __html: layerHtml(styles.elements, i - (hasCover ? 1 : 0), { title: fileName, date: today() }) }}
+                    />
+                  )}
+
                   {/* Custom Injected CSS */}
                   {customCss && <style dangerouslySetInnerHTML={{ __html: customCss }} />}
 

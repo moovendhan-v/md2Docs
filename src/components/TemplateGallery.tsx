@@ -1,9 +1,13 @@
 //@ts-nocheck
+import TemplateDesigner from "@/components/TemplateDesigner";
+import { parseTemplate, templateToJson, TEMPLATE_FILE } from "@/lib/templateFile";
+import { downloadBlob } from "@/lib/exportActions";
+import { getVsCodeApi } from "@/lib/vscode";
 import { useState } from "react";
 import { TEMPLATES } from "@/lib/templates";
 import { useDocStore } from "@/store/useDocStore";
 import { cn } from "@/lib/utils";
-import { Check, Plus, Trash2, FileUp } from "lucide-react";
+import { Check, Plus, Trash2, FileUp, PenTool, Upload } from "lucide-react";
 import TemplateBuilderDialog from "./TemplateBuilderDialog";
 
 /* Visual template cards — a miniature document drawn with each template's
@@ -137,6 +141,29 @@ export default function TemplateGallery({ columns = 1, onSelect }) {
     }
   };
 
+  const [designing, setDesigning] = useState(null);
+
+  const importJson = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setImportError("");
+    try {
+      const template = parseTemplate(await file.text());
+      saveCustomTemplate(template);
+      handleSelect(template.id);
+    } catch (err) {
+      setImportError(err.message);
+    }
+  };
+
+  const download = (t) => {
+    const blob = new Blob([templateToJson(t)], { type: "application/json" });
+    const vscode = getVsCodeApi();
+    if (vscode) vscode.postMessage({ type: "saveTemplate", text: templateToJson(t) });
+    else downloadBlob(blob, TEMPLATE_FILE);
+  };
+
   const handleSelect = (key) => {
     setTemplate(key);
     if (onSelect) onSelect(key);
@@ -155,6 +182,18 @@ export default function TemplateGallery({ columns = 1, onSelect }) {
       >
         <Plus className="w-4 h-4" /> Create Custom Template
       </button>
+
+      <button
+        onClick={() => setDesigning({})}
+        className="w-full py-2 px-4 border border-dashed rounded-lg text-sm font-medium flex items-center justify-center gap-2 hover:bg-muted/50 transition-colors text-primary border-primary/50"
+      >
+        <PenTool className="w-4 h-4" /> Design a template (drag and drop)
+      </button>
+
+      <label className="w-full py-2 px-4 border border-dashed rounded-lg text-sm font-medium flex items-center justify-center gap-2 hover:bg-muted/50 transition-colors cursor-pointer">
+        <Upload className="w-4 h-4" /> Upload a template file (.json)
+        <input type="file" accept=".json,application/json" className="hidden" onChange={importJson} />
+      </label>
 
       <label className="w-full py-2 px-4 border border-dashed rounded-lg text-sm font-medium flex items-center justify-center gap-2 hover:bg-muted/50 transition-colors cursor-pointer">
         <FileUp className="w-4 h-4" /> Use styles from a Word file
@@ -187,6 +226,12 @@ export default function TemplateGallery({ columns = 1, onSelect }) {
                   )}
                 </div>
               </button>
+              {isCustom && (
+                <div className="relative z-30 mt-1 flex gap-1">
+                  <button className="flex-1 rounded border px-2 py-1 text-xs hover:bg-muted" onClick={() => setDesigning(t)}>Edit</button>
+                  <button className="flex-1 rounded border px-2 py-1 text-xs hover:bg-muted" onClick={() => download(t)}>Download</button>
+                </div>
+              )}
               {isCustom && !active && (
                 <button
                   className="absolute top-2 right-2 p-1.5 bg-background border rounded text-destructive opacity-0 group-hover:opacity-100 transition-opacity z-30 shadow-sm"
@@ -203,6 +248,13 @@ export default function TemplateGallery({ columns = 1, onSelect }) {
       <p className="px-1 text-xs text-muted-foreground">
         Picking a template loads its styles as your starting point — then fine-tune any single element in the Styles tab.
       </p>
+
+      <TemplateDesigner
+        open={Boolean(designing)}
+        template={designing?.id ? designing : null}
+        onOpenChange={(open) => !open && setDesigning(null)}
+        onSaved={handleSelect}
+      />
 
       <TemplateBuilderDialog 
         open={builderOpen} 
