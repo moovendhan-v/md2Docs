@@ -1,10 +1,13 @@
 //@ts-nocheck
-import { useLayoutEffect, useEffect, useRef, useState, useCallback } from "react";
+import { useLayoutEffect, useEffect, useMemo, useRef, useState, useCallback, memo } from "react";
 import { useDocStore } from "@/store/useDocStore";
 import { getPageGeometry } from "@/lib/page";
 import { baseStyle } from "@/lib/renderHtml";
-import { renderMermaidDiagrams } from "@/lib/mermaid";
+import { fillMermaid, prepareMermaid } from "@/lib/mermaid";
 import { renderCoverPageHtml } from "@/lib/coverPage";
+import { paginate } from "@/lib/paginate";
+import { getVsCodeApi } from "@/lib/vscode";
+import { interpolate, pageLabel } from "@/lib/chrome";
 import { Button } from "@/components/ui/button";
 import { Plus, Minus, LayoutList, LayoutGrid } from "lucide-react";
 import ElementInspector from "@/components/ElementInspector";
@@ -64,9 +67,16 @@ function detectElementInfo(target) {
 }
 
 
+/* React 19 rewrites innerHTML whenever the dangerouslySetInnerHTML object is new,
+   which would reload images and undo measurements. Keep it stable. */
+const Html = memo(function Html({ html, ...props }) {
+  const inner = useMemo(() => ({ __html: html }), [html]);
+  return <div {...props} dangerouslySetInnerHTML={inner} />;
+});
+
 /* ── main component ──────────────────────────────────────────────────────────── */
 
-export default function PagedPreview({ html }) {
+export default function PagedPreview({ html: source, readOnly = false }) {
   const styles = useDocStore((s) => s.styles);
   const pages = useDocStore((s) => s.pages);
   const setPages = useDocStore((s) => s.setPages);
@@ -75,7 +85,9 @@ export default function PagedPreview({ html }) {
   const docMeta = useDocStore((s) => s.documentMeta);
   const customCss = useDocStore((s) => s.customCss);
   const measureRef = useRef(null);
-  const [zoom, setZoom] = useState(0.5);
+  const [zoom, setZoomValue] = useState(0.5);
+  const userZoomed = useRef(false);
+  const setZoom = (z) => { userZoomed.current = true; setZoomValue(z); };
   const [mermaidTick, setMermaidTick] = useState(0);
 
   // inspector state
@@ -102,14 +114,10 @@ export default function PagedPreview({ html }) {
 
   const [layoutTick, setLayoutTick] = useState(0);
 
-  /* Mermaid in hidden measurement container */
+  const html = useMemo(() => fillMermaid(source), [source, mermaidTick]);
   useEffect(() => {
-    const root = measureRef.current;
-    if (!root) return;
-    const container = root.firstElementChild;
-    if (!container) return;
-    renderMermaidDiagrams(container).then(() => setMermaidTick((t) => t + 1));
-  }, [html]);
+    prepareMermaid(source).then((drawn) => drawn && setMermaidTick((t) => t + 1));
+  }, [source]);
 
   /* ResizeObserver to detect image loading and layout shifts in measurement container */
   useEffect(() => {
@@ -140,80 +148,35 @@ export default function PagedPreview({ html }) {
   }, [html]);
 
   useLayoutEffect(() => {
-    const root = measureRef.current;
-    if (!root) return;
-    const container = root.firstElementChild;
+    const container = measureRef.current?.firstElementChild;
     if (!container) { setPages([]); return; }
 
-    const blocks = Array.from(container.children);
-    const result = [];
-    let current = [];
-    let pageTop = 0;
-
-    const closePage = () => {
-      if (current.length) { result.push(current.join("")); current = []; }
-    };
-
     const footerReserve = showPageNumbers ? 24 : 0;
-    const contentHeight = geom.contentHeight - footerReserve;
-
-    blocks.forEach((b) => {
-      const top = b.offsetTop;
-      const height = b.offsetHeight;
-
-      if (b.tagName === "PRE" && height > contentHeight) {
-        const styleAttr = b.getAttribute("style") || "";
-        const linesArr = b.innerHTML.split("\n");
-        const padPx = 27;
-        const lineH = (height - padPx) / Math.max(1, linesArr.length);
-        let remaining = contentHeight - (top - pageTop);
-        let idx = 0;
-        let lastChunkHeight = 0;
-        while (idx < linesArr.length) {
-          let fit = Math.floor((remaining - padPx) / lineH);
-          if (fit < 3) { closePage(); remaining = contentHeight; fit = Math.floor((remaining - padPx) / lineH); }
-          fit = Math.max(1, fit);
-          const chunk = linesArr.slice(idx, idx + fit).join("\n");
-          current.push(`<pre style="${styleAttr}">${chunk}</pre>`);
-          lastChunkHeight = padPx + Math.min(fit, linesArr.length - idx) * lineH;
-          idx += fit;
-          if (idx < linesArr.length) { closePage(); remaining = contentHeight; }
-        }
-        pageTop = top + height - lastChunkHeight;
-        return;
-      }
-
-      if (b.classList.contains("page-break")) { closePage(); pageTop = top + height; return; }
-
-      const isHeading = /^H[1-6]$/i.test(b.tagName);
-      // Orphan protection: If a heading is near bottom with less than 220px room left for following content, break page
-      if (isHeading && (contentHeight - (top - pageTop) < 220) && current.length > 0) {
-        closePage();
-        pageTop = top;
-      }
-
-      const bottom = top + height;
-      if (bottom - pageTop > contentHeight && current.length > 0) { closePage(); pageTop = top; }
-      current.push(b.outerHTML);
-    });
-    closePage();
+    const result = paginate(container, geom.contentHeight - footerReserve);
 
     if (styles.coverPage?.enabled) {
-      const coverHtml = renderCoverPageHtml(styles.coverPage, styles, styles.docMeta || {}, geom);
-      if (coverHtml) {
-        result.unshift(coverHtml);
-      }
+      const coverHtml = renderCoverPageHtml(styles.coverPage, styles, docMeta || {}, geom);
+      if (coverHtml) result.unshift(`<div style="height:${geom.contentHeight}px;">${coverHtml}</div>`);
     }
 
     setPages(result.length ? result : [""]);
-  }, [html, styles, setPages, geom.contentHeight, mermaidTick, showPageNumbers, layoutTick]);
+  }, [html, styles, docMeta, setPages, geom.contentHeight, mermaidTick, showPageNumbers, layoutTick]);
 
   const wrapperRef = useRef(null);
 
+  /* Fit the page to the available width until the user picks a zoom level. */
   useEffect(() => {
-    if (!wrapperRef.current) return;
-    wrapperRef.current.querySelectorAll(".page-content-wrapper").forEach((w) => renderMermaidDiagrams(w));
-  }, [pages]);
+    const el = wrapperRef.current;
+    if (!el) return;
+    const fit = () => {
+      if (userZoomed.current || !el.clientWidth) return;
+      setZoomValue(Math.min(1, Math.max(0.2, Math.floor(((el.clientWidth - 64) / geom.width) * 20) / 20)));
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    fit();
+    return () => observer.disconnect();
+  }, [geom.width]);
 
   useLayoutEffect(() => {
     if (wrapperRef.current) {
@@ -226,11 +189,21 @@ export default function PagedPreview({ html }) {
   /* ── click-to-inspect ─────────────────────────────────────────────────────── */
   const handleContentClick = useCallback((e) => {
     if (e.target.closest("button")) return;
+    // clicking a link jumps to it instead of navigating the app away
+    const href = e.target.closest("a")?.getAttribute("href");
+    if (href) {
+      e.preventDefault();
+      if (href.startsWith("#")) wrapperRef.current?.querySelector(`[id="${CSS.escape(href.slice(1))}"]`)?.scrollIntoView({ behavior: "smooth" });
+      else if (getVsCodeApi()) getVsCodeApi().postMessage({ type: "openLink", href });
+      else window.open(href, "_blank", "noopener");
+      return;
+    }
+    if (readOnly) return;
     const { type, eid } = detectElementInfo(e.target);
     setInspectedType(type);
     setInspectedEid(eid);
     setInspectorOpen(true);
-  }, []);
+  }, [readOnly]);
 
   /* ── container dimension maths ────────────────────────────────────────────── */
   const containerHeight = isHorizontal
@@ -242,15 +215,9 @@ export default function PagedPreview({ html }) {
     : geom.width * zoom;
 
   /* ── helpers ──────────────────────────────────────────────────────────────── */
-  const getPageLabel = (i) => {
-    const x = i + 1; const y = pages.length;
-    switch (pageNumFormat) {
-      case "X / Y": return `${x} / ${y}`;
-      case "X":     return `${x}`;
-      case "— X —": return `— ${x} —`;
-      default:      return `Page ${x} of ${y}`;
-    }
-  };
+  const getPageLabel = (i) => pageLabel(pageNumFormat, i + 1, pages.length);
+  const chromeText = (text, i) => interpolate(text, docMeta || {}, i + 1, pages.length);
+  const hasCover = Boolean(styles.coverPage?.enabled);
 
   const pageNumAlignStyle = { left: "flex-start", center: "center", right: "flex-end" }[pageNumAlign] || "center";
 
@@ -286,23 +253,16 @@ export default function PagedPreview({ html }) {
 
         {/* Zoom */}
         <Button variant="ghost" size="icon" className="h-7 w-7"
-          onClick={() => setZoom((z) => Math.max(0.3, z - 0.1))} aria-label="Zoom out">
+          onClick={() => setZoom(Math.max(0.2, zoom - 0.1))} aria-label="Zoom out">
           <Minus className="h-3.5 w-3.5" />
         </Button>
         <span className="min-w-[40px] text-center text-xs font-semibold tabular-nums text-foreground">
           {Math.round(zoom * 100)}%
         </span>
         <Button variant="ghost" size="icon" className="h-7 w-7"
-          onClick={() => setZoom((z) => Math.min(1.5, z + 0.1))} aria-label="Zoom in">
+          onClick={() => setZoom(Math.min(1.5, zoom + 0.1))} aria-label="Zoom in">
           <Plus className="h-3.5 w-3.5" />
         </Button>
-      </div>
-
-      {/* Hidden measurement container */}
-      <div ref={measureRef} aria-hidden
-        style={{ position: "fixed", left: -20000, top: -20000, width: geom.contentWidth, visibility: "hidden", pointerEvents: "none" }}>
-        <div style={{ position: "relative", ...styleObj(baseStyle(styles)) }}
-          dangerouslySetInnerHTML={{ __html: html }} />
       </div>
 
       {/* Scrollable canvas */}
@@ -370,19 +330,19 @@ export default function PagedPreview({ html }) {
                   {customCss && <style dangerouslySetInnerHTML={{ __html: customCss }} />}
 
                   {/* Running Header */}
-                  {styles.header?.enabled && (
+                  {styles.header?.enabled && !(hasCover && i === 0) && (
                     <div
                       style={{
                         position: "absolute",
                         top: 0,
-                        left: 0,
-                        right: 0,
-                        height: `${geom.marginTop}px`,
-                        paddingLeft: `${geom.marginLeft}px`,
-                        paddingRight: `${geom.marginRight}px`,
+                        left: `${geom.marginLeft}px`,
+                        right: `${geom.marginRight}px`,
+                        height: `${geom.marginTop - 10}px`,
                         display: "flex",
                         alignItems: "center",
-                        justifyContent: "space-between",
+                        justifyContent: styles.header.layout === "center" ? "center" : "space-between",
+                        flexDirection: styles.header.layout === "logo-right" ? "row-reverse" : "row",
+                        gap: "8px",
                         borderBottom: styles.header.showRule !== false ? `1px solid ${borderColor}` : "none",
                         fontSize: "8pt",
                         color: "#888888",
@@ -398,39 +358,31 @@ export default function PagedPreview({ html }) {
                             style={{ height: "16px", objectFit: "contain" }} 
                           />
                         )}
-                        <span>
-                          {(styles.header.leftText || "{{title}}")
-                            .replace(/{{page}}/gi, String(i + 1))
-                            .replace(/{{totalPages}}/gi, String(pages.length))
-                            .replace(/{{title}}|{{docTitle}}/gi, docMeta?.title || styles.title?.text || "Document")
-                            .replace(/{{author}}/gi, docMeta?.author || "")
-                            .replace(/{{organization}}|{{org}}/gi, docMeta?.organization || "")}
-                        </span>
+                        <span>{chromeText(styles.header.leftText ?? "{{title}}", i)}</span>
                       </div>
                       <div style={{ maxWidth: "45%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "right" }}>
-                        {(styles.header.rightText || "{{organization}}")
-                          .replace(/{{page}}/gi, String(i + 1))
-                          .replace(/{{totalPages}}/gi, String(pages.length))
-                          .replace(/{{organization}}|{{org}}/gi, docMeta?.organization || "")
-                          .replace(/{{date}}/gi, docMeta?.date || "")}
+                        {chromeText(styles.header.rightText ?? "{{organization}}", i)}
                       </div>
                     </div>
                   )}
 
                   {/* Running Footer */}
-                  {styles.footer?.enabled && (
+                  {styles.footer?.enabled && !(hasCover && i === 0) && (
                     <div
                       style={{
                         position: "absolute",
                         bottom: 0,
-                        left: 0,
-                        right: 0,
+                        left: `${geom.marginLeft}px`,
+                        right: `${geom.marginRight}px`,
                         height: `${geom.marginBottom}px`,
-                        paddingLeft: `${geom.marginLeft}px`,
-                        paddingRight: `${geom.marginRight}px`,
                         display: "flex",
                         alignItems: "center",
-                        justifyContent: "space-between",
+                        justifyContent: styles.footer.layout === "center" ? "center" : "space-between",
+                        gap: "8px",
+                        ...(styles.footer.bannerColor ? {
+                          background: styles.footer.bannerColor,
+                          left: 0, right: 0, height: "32px", padding: `0 ${geom.marginRight}px 0 ${geom.marginLeft}px`,
+                        } : {}),
                         borderTop: styles.footer.showRule ? `1px solid ${borderColor}` : "none",
                         fontSize: `${pageNumSize}pt`,
                         color: pageNumColor,
@@ -438,14 +390,11 @@ export default function PagedPreview({ html }) {
                         zIndex: 11,
                       }}
                     >
-                      <div style={{ fontSize: "7.5pt", color: "#888888", maxWidth: "45%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {(styles.footer.leftText || "Confidential")
-                          .replace(/{{page}}/gi, String(i + 1))
-                          .replace(/{{totalPages}}/gi, String(pages.length))
-                          .replace(/{{title}}/gi, docMeta?.title || "")}
+                      <div style={{ fontSize: "7.5pt", color: styles.footer.bannerColor ? styles.footer.textColor || "#ffffff" : "#888888", maxWidth: "45%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {chromeText(styles.footer.leftText ?? "Confidential", i)}
                       </div>
-                      <div style={{ marginLeft: "auto", letterSpacing: "0.04em" }}>
-                        {showPageNumbers ? getPageLabel(i) : (styles.footer.rightText || "")}
+                      <div style={{ marginLeft: styles.footer.layout === "center" ? 0 : "auto", letterSpacing: "0.04em", ...(styles.footer.bannerColor ? { color: styles.footer.textColor || "#ffffff" } : {}) }}>
+                        {showPageNumbers ? getPageLabel(i) : chromeText(styles.footer.rightText || "", i)}
                       </div>
                     </div>
                   )}
@@ -476,15 +425,15 @@ export default function PagedPreview({ html }) {
                   )}
 
                   {/* Content — interactive for click-to-inspect */}
-                  <div
+                  <Html
+                    html={pageHtml}
                     className="preview-interactive"
                     style={{ ...styleObj(baseStyle(styles)), position: "relative", zIndex: 2 }}
-                    dangerouslySetInnerHTML={{ __html: pageHtml }}
                     onClick={handleContentClick}
                   />
 
                   {/* Default Page number footer (when custom footer disabled) */}
-                  {showPageNumbers && !styles.footer?.enabled && (
+                  {showPageNumbers && !styles.footer?.enabled && !(hasCover && i === 0) && (
                     <div style={{
                       position: "absolute", bottom: 0, left: 0, right: 0,
                       height: `${geom.marginBottom}px`,
@@ -512,6 +461,11 @@ export default function PagedPreview({ html }) {
             ))}
           </div>
         </div>
+      </div>
+      {/* Hidden measurement container */}
+      <div ref={measureRef} id="md2docs-measure" aria-hidden
+        style={{ position: "fixed", left: -20000, top: -20000, width: geom.contentWidth, visibility: "hidden", pointerEvents: "none" }}>
+        <Html html={html} style={{ position: "relative", ...styleObj(baseStyle(styles)) }} />
       </div>
     </div>
   );

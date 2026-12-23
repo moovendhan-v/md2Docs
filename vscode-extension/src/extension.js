@@ -1,391 +1,338 @@
-/* extension.js — main entry point for the MD → Docs VS Code extension.
-
-   Commands registered:
-     md-to-docs.preview     — Live preview webview (updates on every keystroke)
-     md-to-docs.exportDocx  — Save .docx beside the source .md file
-     md-to-docs.exportPdf   — Print the preview webview to PDF
-
-   Sidebar:
-     md-to-docs.sidebar     — WebviewViewProvider with live preview + export
-
-   Editor title icons appear automatically on every .md file
-   (configured in package.json contributes.menus.editor/title). */
-
+/* Md2Docs extension host. All rendering and file generation happens in the
+   webview (the same app as the website); this side feeds it the document,
+   asks where to save, and writes the bytes. */
 import * as vscode from "vscode";
 import * as path from "path";
-import { parseMarkdown } from "@shared/parser";
-import { TEMPLATES } from "@shared/templates";
-import { openPreview } from "./previewPanel.js";
-import { exportDocxToFile } from "./exportDocxNode.js";
-import { SidebarProvider } from "./sidebarPanel.js";
+import * as fs from "fs";
+import { TEMPLATES } from "../../src/lib/templates";
+import { readShareToken } from "../../src/lib/share";
 
-// ── helpers ──────────────────────────────────────────────────────────────────
+const FORMATS = {
+  docx: { label: "Word document", filter: "Word Document" },
+  pdf: { label: "PDF", filter: "PDF Document" },
+  html: { label: "HTML page", filter: "HTML Page" },
+  md: { label: "Markdown file", filter: "Markdown" },
+};
 
-/** Returns the URI of the currently active .md file, or shows an error. */
-function getActiveMdUri() {
-  const editor = vscode.window.activeTextEditor;
-  if (!editor) {
-    vscode.window.showErrorMessage("MD → Docs: No active editor.");
-    return null;
-  }
-  const uri = editor.document.uri;
-  if (!uri.fsPath.endsWith(".md") && !uri.fsPath.endsWith(".markdown")) {
-    vscode.window.showErrorMessage("MD → Docs: Active file is not a Markdown file.");
-    return null;
-  }
-  return uri;
+const isMarkdown = (doc) => !!doc && (doc.languageId === "markdown" || /\.(md|markdown)$/i.test(doc.uri.path));
+const baseName = (uri) => path.posix.basename(uri.path).replace(/\.(md|markdown)$/i, "");
+
+let lastMarkdown; // the preview has focus when its buttons/commands run, so remember the file
+
+function targetUri(arg) {
+  if (arg instanceof vscode.Uri) return arg;
+  const active = vscode.window.activeTextEditor?.document;
+  if (isMarkdown(active)) return active.uri;
+  if (lastMarkdown) return lastMarkdown;
+  return vscode.window.visibleTextEditors.map((e) => e.document).find(isMarkdown)?.uri;
 }
 
-/** Pick a template interactively (Quick Pick). */
-async function pickTemplate() {
-  const items = Object.entries(TEMPLATES).map(([key, t]) => ({
-    label: t.name,
-    description: key,
-    key,
-    styles: t.styles,
-  }));
+/* A document that only exists inside a share link. */
+const untitled = (name) => vscode.Uri.from({ scheme: "untitled", path: `/${String(name).replace(/[\\/:]/g, "")}.md` });
 
-  const picked = await vscode.window.showQuickPick(items, {
-    placeHolder: "Choose a document template…",
-    matchOnDescription: true,
+/* View-only preview of a share link, inside VS Code. */
+function openShared(context, link) {
+  const token = readShareToken(link);
+  if (!token) {
+    vscode.window.showErrorMessage("Md2Docs: That is not an md2docs share link.");
+    return;
+  }
+  const panel = vscode.window.createWebviewPanel("md-to-docs.shared", "Shared document", vscode.ViewColumn.Active, {
+    enableScripts: true,
+    retainContextWhenHidden: true,
   });
-
-  return picked || null;
+  const view = new MarkdownView(context, panel.webview, "shared", undefined, undefined, token);
+  panel.onDidDispose(() => view.dispose());
 }
 
-// ── activate ─────────────────────────────────────────────────────────────────
+/* One webview running the app, bound to (at most) one markdown file. */
+class MarkdownView {
+  constructor(context, webview, mode, uri, templateKey, shareToken) {
+    this.shareToken = shareToken;
+    this.context = context;
+    this.webview = webview;
+    this.mode = mode;
+    this.uri = uri;
+    this.templateKey = templateKey;
+    this.pending = new Map();
+    this.disposables = [];
+    this.ready = new Promise((resolve) => (this.markReady = resolve));
+
+    this.setRoots();
+    this.disposables.push(
+      webview.onDidReceiveMessage((msg) => this.onMessage(msg)),
+      vscode.workspace.onDidChangeTextDocument((e) => {
+        if (this.uri && e.document.uri.toString() === this.uri.toString()) this.scheduleSend();
+      })
+    );
+    webview.html = this.html();
+  }
+
+  setRoots() {
+    const roots = [
+      vscode.Uri.joinPath(this.context.extensionUri, "dist"),
+      ...(vscode.workspace.workspaceFolders || []).map((f) => f.uri),
+    ];
+    if (this.uri && this.uri.scheme !== "untitled") roots.push(vscode.Uri.joinPath(this.uri, ".."));
+    this.webview.options = { enableScripts: true, localResourceRoots: roots };
+  }
+
+  setDocument(uri) {
+    if (this.uri?.toString() === uri.toString()) return;
+    this.uri = uri;
+    this.send(true);
+  }
+
+  scheduleSend() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.send(), 150);
+  }
+
+  /* Sends the editor buffer, so unsaved changes are previewed and exported. */
+  async send(reset = false) {
+    if (!this.uri) return;
+    const uri = this.uri;
+    const doc = await vscode.workspace.openTextDocument(uri);
+    const assetBase = uri.scheme === "untitled" ? "" : this.webview.asWebviewUri(vscode.Uri.joinPath(uri, "..")).toString() + "/";
+    await this.webview.postMessage({ type: "document", markdown: doc.getText(), fileName: baseName(uri), assetBase, reset });
+  }
+
+  async onMessage(msg) {
+    if (msg.type === "ready" && this.mode === "shared") {
+      await this.webview.postMessage({ type: "share", token: this.shareToken });
+      this.markReady();
+    } else if (msg.type === "ready") {
+      await this.webview.postMessage({ type: "init", templateKey: this.templateKey });
+      await this.send(true);
+      this.markReady();
+    } else if (msg.type === "requestExport") {
+      await this.export(msg.format, msg.name);
+    } else if (msg.type === "requestShare") {
+      await this.share();
+    } else if (msg.type === "copy") {
+      await vscode.env.clipboard.writeText(msg.text);
+    } else if (msg.type === "openShared") {
+      openShared(this.context, msg.link);
+    } else if (msg.type === "saveMarkdown") {
+      const target = await askWhereToSave(untitled(msg.name), "md");
+      if (target) await vscode.workspace.fs.writeFile(target, Buffer.from(msg.text, "utf8"));
+    } else if (msg.type === "openLink") {
+      this.openLink(msg.href);
+    } else if (msg.type === "exportResult") {
+      this.pending.get(msg.id)?.(msg);
+      this.pending.delete(msg.id);
+    }
+  }
+
+  openLink(href) {
+    if (/^(https?|mailto):/i.test(href)) vscode.env.openExternal(vscode.Uri.parse(href));
+    else if (this.uri && !/^[a-z][a-z0-9+.-]*:/i.test(href)) {
+      vscode.commands.executeCommand("vscode.open", vscode.Uri.joinPath(this.uri, "..", decodeURIComponent(href.split("#")[0])));
+    }
+  }
+
+  /* Asks the webview for the file's bytes. */
+  generate(format) {
+    const id = `${Date.now()}-${Math.random()}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error("Timed out while generating the file")); }, 120000);
+      this.pending.set(id, (msg) => {
+        clearTimeout(timer);
+        if (msg.error) reject(new Error(msg.error));
+        else resolve(Buffer.from(msg.data, "base64"));
+      });
+      this.webview.postMessage({ type: "runExport", format, id });
+    });
+  }
+
+  share() {
+    const baseUrl = vscode.workspace.getConfiguration("md-to-docs").get("shareBaseUrl");
+    return this.webview.postMessage({ type: "openShare", baseUrl });
+  }
+
+  async export(format, name) {
+    const source = this.uri || (name && untitled(name));
+    if (!source) {
+      vscode.window.showErrorMessage("Md2Docs: Open a Markdown file first.");
+      return;
+    }
+    const target = await askWhereToSave(source, format);
+    if (target) await save(target, format, () => this.generate(format));
+  }
+
+  /* Inlined so html2canvas's cloned document keeps the styles. */
+  css() {
+    return fs.readFileSync(path.join(this.context.extensionPath, "dist", "webview.css"), "utf8");
+  }
+
+  html() {
+    const asset = (name) => this.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "dist", name));
+    const nonce = [...Array(32)].map(() => Math.floor(Math.random() * 36).toString(36)).join("");
+    const src = this.webview.cspSource;
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${src} https: data: blob:; style-src ${src} 'unsafe-inline'; font-src ${src} data:; script-src 'nonce-${nonce}'; connect-src ${src} https: data: blob:;">
+<style>${this.css()}</style>
+<style>body { padding: 0; margin: 0; }</style>
+</head>
+<body data-mode="${this.mode}">
+<div id="root"></div>
+<script nonce="${nonce}" src="${asset("webview.js")}"></script>
+</body>
+</html>`;
+  }
+
+  dispose() {
+    clearTimeout(this.timer);
+    this.disposables.forEach((d) => d.dispose());
+    this.pending.forEach((done) => done({ error: "The preview was closed" }));
+    this.pending.clear();
+  }
+}
+
+async function askWhereToSave(source, format) {
+  const name = `${baseName(source)}.${format}`;
+  const folder = source.scheme === "untitled" ? vscode.workspace.workspaceFolders?.[0]?.uri : vscode.Uri.joinPath(source, "..");
+  return vscode.window.showSaveDialog({
+    defaultUri: folder ? vscode.Uri.joinPath(folder, name) : undefined,
+    filters: { [FORMATS[format].filter]: [format] },
+  });
+}
+
+async function save(target, format, generate) {
+  try {
+    await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: `Md2Docs: creating ${FORMATS[format].label}…` },
+      async () => vscode.workspace.fs.writeFile(target, await generate())
+    );
+  } catch (err) {
+    console.error(err);
+    vscode.window.showErrorMessage(`Md2Docs: Export failed — ${err.message}`);
+    return;
+  }
+  vscode.window.showInformationMessage(`Md2Docs: Saved ${path.posix.basename(target.path)}`, "Open File").then((choice) => {
+    if (choice) vscode.env.openExternal(target);
+  });
+}
+
+async function pickTemplate() {
+  const items = Object.entries(TEMPLATES).map(([key, t]) => ({ label: t.name, description: key, key }));
+  return vscode.window.showQuickPick(items, { placeHolder: "Choose a document template…", matchOnDescription: true });
+}
+
+/* Command / context-menu export: runs in a temporary preview beside the editor. */
+async function exportCommand(context, format, arg) {
+  const uri = targetUri(arg);
+  if (!uri) {
+    vscode.window.showErrorMessage("Md2Docs: Open a Markdown file first.");
+    return;
+  }
+  const template = await pickTemplate();
+  if (!template) return;
+  const target = await askWhereToSave(uri, format);
+  if (!target) return;
+
+  await save(target, format, async () => {
+    const panel = vscode.window.createWebviewPanel(
+      "md-to-docs.export",
+      `Exporting ${baseName(uri)}`,
+      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+      { enableScripts: true, retainContextWhenHidden: true }
+    );
+    const view = new MarkdownView(context, panel.webview, "export", uri, template.key);
+    const closed = panel.onDidDispose(() => view.dispose());
+    try {
+      const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("The exporter did not start")), 60000));
+      await Promise.race([view.ready, timeout]);
+      return await view.generate(format);
+    } finally {
+      closed.dispose();
+      view.dispose();
+      panel.dispose();
+    }
+  });
+}
 
 export function activate(context) {
-  console.log("MD → Docs extension activated");
+  const previews = new Map(); // uri → { panel, view }
+  let sidebar;
 
-  // ── Sidebar WebviewView ─────────────────────────────────────────────────────
-  const sidebarProvider = new SidebarProvider(context);
+  const showPreview = (arg) => {
+    const uri = targetUri(arg);
+    if (!uri) {
+      vscode.window.showErrorMessage("Md2Docs: Open a Markdown file first.");
+      return;
+    }
+    const key = uri.toString();
+    if (previews.has(key)) {
+      previews.get(key).panel.reveal();
+      return previews.get(key).view;
+    }
+    const panel = vscode.window.createWebviewPanel(
+      "md-to-docs.preview",
+      `Preview: ${baseName(uri)}`,
+      vscode.ViewColumn.Beside,
+      { enableScripts: true, retainContextWhenHidden: true }
+    );
+    const view = new MarkdownView(context, panel.webview, "preview", uri);
+    previews.set(key, { panel, view });
+    panel.onDidDispose(() => {
+      view.dispose();
+      previews.delete(key);
+    });
+    return view;
+  };
+
+  const track = (editor) => {
+    if (!isMarkdown(editor?.document)) return;
+    lastMarkdown = editor.document.uri;
+    sidebar?.setDocument(lastMarkdown);
+  };
+  track(vscode.window.activeTextEditor);
+
   context.subscriptions.push(
-    vscode.window.registerWebviewViewProvider("md-to-docs.sidebar", sidebarProvider, {
-      webviewOptions: { retainContextWhenHidden: true },
-    })
-  );
+    vscode.window.onDidChangeActiveTextEditor(track),
 
-  // ── Preview ────────────────────────────────────────────────────────────────
-  context.subscriptions.push(
-    vscode.commands.registerCommand("md-to-docs.preview", async (uriArg) => {
-      const uri = uriArg || getActiveMdUri();
-      if (!uri) return;
-      openPreview(uri, context);
-    })
-  );
+    vscode.window.registerWebviewViewProvider(
+      "md-to-docs.sidebar",
+      {
+        resolveWebviewView(webviewView) {
+          const view = new MarkdownView(context, webviewView.webview, "sidebar", targetUri());
+          sidebar = view;
+          webviewView.onDidDispose(() => {
+            view.dispose();
+            if (sidebar === view) sidebar = undefined;
+          });
+        },
+      },
+      { webviewOptions: { retainContextWhenHidden: true } }
+    ),
 
-  // ── Export .docx ───────────────────────────────────────────────────────────
-  context.subscriptions.push(
-    vscode.commands.registerCommand("md-to-docs.exportDocx", async (uriArg) => {
-      const uri = uriArg || getActiveMdUri();
-      if (!uri) return;
+    vscode.commands.registerCommand("md-to-docs.preview", (arg) => { showPreview(arg); }),
 
-      // Let user pick a template
-      const template = await pickTemplate();
-      if (!template) return; // cancelled
+    vscode.commands.registerCommand("md-to-docs.share", async (arg) => {
+      const view = showPreview(arg);
+      if (!view) return;
+      await view.ready;
+      await view.share();
+    }),
 
-      const srcPath = uri.fsPath;
-      const defaultUri = vscode.Uri.file(srcPath.replace(/\.(md|markdown)$/i, ".docx"));
-      const saveUri = await vscode.window.showSaveDialog({
-        defaultUri,
-        filters: { 'Word Document': ['docx'] }
+    vscode.commands.registerCommand("md-to-docs.openShared", async () => {
+      const link = await vscode.window.showInputBox({
+        prompt: "Paste an md2docs share link",
+        placeHolder: "https://md2docs.cybertechmind.com/#share=…",
+        ignoreFocusOut: true,
       });
-      if (!saveUri) return;
-      const outPath = saveUri.fsPath;
-      let success = false;
+      if (link) openShared(context, link);
+    }),
 
-      await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Notification, title: "MD → Docs", cancellable: false },
-        async (progress) => {
-          progress.report({ message: "Generating Word document…" });
-          try {
-            const bytes = await vscode.workspace.fs.readFile(uri);
-            const md = new TextDecoder().decode(bytes);
-            const blocks = parseMarkdown(md);
-
-            await exportDocxToFile(blocks, template.styles, outPath);
-            success = true;
-          } catch (err) {
-            vscode.window.showErrorMessage(`MD → Docs: Export failed — ${err.message}`);
-            console.error(err);
-          }
-        }
-      );
-
-      if (success) {
-        const openBtn = "Open File";
-        const result = await vscode.window.showInformationMessage(
-          `✅ Saved: ${path.basename(outPath)}`,
-          openBtn
-        );
-        if (result === openBtn) {
-          vscode.env.openExternal(vscode.Uri.file(outPath));
-        }
-      }
-    })
-  );
-
-  // ── Export PDF ─────────────────────────────────────────────────────────────
-  context.subscriptions.push(
-    vscode.commands.registerCommand("md-to-docs.exportPdf", async (uriArg) => {
-      const uri = uriArg || getActiveMdUri();
-      if (!uri) return;
-
-      const template = await pickTemplate();
-      if (!template) return;
-
-      const defaultUri = vscode.Uri.file(uri.fsPath.replace(/\.(md|markdown)$/i, ".pdf"));
-      const saveUri = await vscode.window.showSaveDialog({
-        defaultUri,
-        filters: { 'PDF Document': ['pdf'] }
-      });
-      if (!saveUri) return;
-
-      const fileName = path.basename(uri.fsPath, path.extname(uri.fsPath));
-      const panel = vscode.window.createWebviewPanel(
-        "md-to-docs.pdf",
-        `Generating PDF: ${fileName}`,
-        { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
-        { enableScripts: true }
-      );
-
-      let success = false;
-
-      await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Notification, title: "MD → Docs", cancellable: false },
-        async (progress) => {
-          progress.report({ message: "Generating PDF document…" });
-
-          try {
-            const bytes = await vscode.workspace.fs.readFile(uri);
-            const md = new TextDecoder().decode(bytes);
-            const blocks = parseMarkdown(md);
-
-            const { blocksToHtml } = await import("@shared/renderHtml");
-            const bodyHtml = blocksToHtml(blocks, template.styles);
-            const styles = template.styles;
-            const bg = styles.page.bg || "#ffffff";
-            const marginPreset = styles.page.margin || "normal";
-
-            panel.webview.html = buildPdfHtml(bodyHtml, styles, fileName, bg, marginPreset);
-
-            // Wait for message from webview
-            await new Promise((resolve) => {
-              const disposable = panel.webview.onDidReceiveMessage(async (msg) => {
-                if (msg.type === "pdfBytesGenerated") {
-                  try {
-                    const buffer = Buffer.from(msg.data, "base64");
-                    await vscode.workspace.fs.writeFile(saveUri, buffer);
-                    success = true;
-                  } catch (err) {
-                    vscode.window.showErrorMessage(`MD → Docs: Failed to write PDF file — ${err.message}`);
-                  }
-                  disposable.dispose();
-                  panel.dispose();
-                  resolve();
-                } else if (msg.type === "pdfError") {
-                  vscode.window.showErrorMessage(`MD → Docs: PDF export failed — ${msg.message}`);
-                  disposable.dispose();
-                  panel.dispose();
-                  resolve();
-                }
-              });
-            });
-          } catch (err) {
-            vscode.window.showErrorMessage(`MD → Docs: PDF export failed — ${err.message}`);
-            panel.dispose();
-          }
-        }
-      );
-
-      if (success) {
-        const openBtn = "Open File";
-        const result = await vscode.window.showInformationMessage(
-          `✅ Saved: ${path.basename(saveUri.fsPath)}`,
-          openBtn
-        );
-        if (result === openBtn) {
-          vscode.env.openExternal(saveUri);
-        }
-      }
-    })
+    ...[["md-to-docs.exportDocx", "docx"], ["md-to-docs.exportPdf", "pdf"], ["md-to-docs.exportHtml", "html"]].map(
+      ([command, format]) => vscode.commands.registerCommand(command, (arg) => exportCommand(context, format, arg))
+    )
   );
 }
 
 export function deactivate() {}
-
-// ── PDF webview HTML ──────────────────────────────────────────────────────────
-function buildPdfHtml(bodyHtml, styles, fileName, bg, marginPreset) {
-  return /* html */`<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-  <style>
-    * { box-sizing: border-box; }
-
-    body {
-      font-family: ${styles.page.fontFamily};
-      font-size: ${styles.page.fontSize}pt;
-      color: ${styles.page.textColor};
-      line-height: ${styles.page.lineHeight};
-      background: ${bg};
-      padding: 0;
-      margin: 0;
-    }
-
-    .page-wrap {
-      max-width: 794px;
-      margin: 0 auto;
-      padding: 72px 80px;
-      background: ${bg};
-    }
-
-    img { max-width: 100%; height: auto; }
-    table { border-collapse: collapse; width: 100%; }
-  </style>
-</head>
-<body>
-  <div class="page-wrap" id="pdfPage">
-    ${bodyHtml}
-  </div>
-  <script>
-    const vscode = acquireVsCodeApi();
-    window.addEventListener('load', async () => {
-      try {
-        const pageEl = document.getElementById('pdfPage');
-        if (!pageEl) {
-          vscode.postMessage({ type: 'pdfError', message: 'No content found' });
-          return;
-        }
-
-        function getPageGeometry(marginPreset) {
-          let marginX = 83;
-          let marginY = 75;
-          if (marginPreset === "narrow") {
-            marginX = 45;
-            marginY = 38;
-          } else if (marginPreset === "wide") {
-            marginX = 113;
-            marginY = 94;
-          }
-          return {
-            width: 794,
-            height: 1123,
-            marginX,
-            marginY,
-            contentWidth: 794 - marginX * 2,
-            contentHeight: 1123 - marginY * 2
-          };
-        }
-
-        const geom = getPageGeometry('${marginPreset}');
-
-        // 1. Measure and Paginate
-        const measureDiv = document.createElement('div');
-        measureDiv.style.position = 'fixed';
-        measureDiv.style.left = '-20000px';
-        measureDiv.style.top = '-20000px';
-        measureDiv.style.width = geom.contentWidth + 'px';
-        measureDiv.style.visibility = 'hidden';
-        
-        measureDiv.style.fontFamily = pageEl.style.fontFamily;
-        measureDiv.style.fontSize = pageEl.style.fontSize;
-        measureDiv.style.lineHeight = pageEl.style.lineHeight;
-        measureDiv.style.color = pageEl.style.color;
-        
-        measureDiv.innerHTML = pageEl.innerHTML;
-        document.body.appendChild(measureDiv);
-
-        const blocks = Array.from(measureDiv.children);
-        const pages = [];
-        let current = [];
-        let pageTop = 0;
-
-        const closePage = () => {
-          if (current.length) {
-            pages.push(current.join(''));
-            current = [];
-          }
-        };
-
-        blocks.forEach((b) => {
-          const top = b.offsetTop;
-          const height = b.offsetHeight;
-          
-          if (b.classList.contains('page-break')) {
-            closePage();
-            pageTop = top + height;
-            return;
-          }
-          
-          const bottom = top + height;
-          if (bottom - pageTop > geom.contentHeight && current.length > 0) {
-            closePage();
-            pageTop = top;
-          }
-          current.push(b.outerHTML);
-        });
-        closePage();
-        document.body.removeChild(measureDiv);
-
-        if (pages.length === 0) {
-          pages.push(pageEl.innerHTML);
-        }
-
-        // 2. Render pages to canvas and build PDF
-        const { jsPDF } = window.jspdf;
-        const pdf = new jsPDF('p', 'pt', 'a4');
-        const pw = pdf.internal.pageSize.getWidth();
-        const ph = pdf.internal.pageSize.getHeight();
-
-        const renderContainer = document.createElement('div');
-        renderContainer.style.position = 'fixed';
-        renderContainer.style.left = '-20000px';
-        renderContainer.style.top = '-20000px';
-        document.body.appendChild(renderContainer);
-
-        for (let i = 0; i < pages.length; i++) {
-          const wrapEl = document.createElement('div');
-          wrapEl.style.width = geom.width + 'px';
-          wrapEl.style.height = geom.height + 'px';
-          wrapEl.style.background = '${bg}';
-          wrapEl.style.padding = geom.marginY + 'px ' + geom.marginX + 'px';
-          wrapEl.style.boxSizing = 'border-box';
-          wrapEl.style.overflow = 'hidden';
-          
-          wrapEl.innerHTML = '<div style="font-family:' + pageEl.style.fontFamily + ';font-size:' + pageEl.style.fontSize + ';line-height:' + pageEl.style.lineHeight + ';color:' + pageEl.style.color + ';">' + pages[i] + '</div>';
-          renderContainer.appendChild(wrapEl);
-
-          const canvas = await html2canvas(wrapEl, {
-            scale: 2,
-            backgroundColor: '${bg}',
-            useCORS: true,
-            logging: false
-          });
-
-          const imgData = canvas.toDataURL('image/jpeg', 0.95);
-          if (i > 0) pdf.addPage();
-          pdf.addImage(imgData, 'JPEG', 0, 0, pw, ph);
-          renderContainer.removeChild(wrapEl);
-        }
-
-        document.body.removeChild(renderContainer);
-
-        const pdfOutput = pdf.output('datauristring');
-        const base64Data = pdfOutput.split(',')[1];
-        vscode.postMessage({ type: 'pdfBytesGenerated', data: base64Data });
-      } catch (err) {
-        vscode.postMessage({ type: 'pdfError', message: err.message });
-      }
-    });
-  </script>
-</body>
-</html>`;
-}
-
-function esc(s) {
-  return (s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}

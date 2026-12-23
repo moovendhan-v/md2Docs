@@ -2,13 +2,27 @@
   "name": "md-to-docs",
   "displayName": "Md2Docs",
   "description": "Convert Markdown files to Word (.docx) and PDF with professional templates. Preview rendered output directly in VS Code.",
-  "version": "0.2.7",
+  "version": "0.3.0",
   "publisher": "moovendhan-the-cybertechmind",
   "homepage": "https://md2docs.cybertechmind.com",
   "icon": "icon.png",
-  "engines": { "vscode": "^1.85.0" },
-  "categories": ["Other", "Formatters"],
-  "keywords": ["markdown", "docx", "word", "pdf", "export", "convert", "preview", "sidebar"],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Formatters"
+  ],
+  "keywords": [
+    "markdown",
+    "docx",
+    "word",
+    "pdf",
+    "export",
+    "convert",
+    "preview",
+    "sidebar"
+  ],
   "activationEvents": [],
   "main": "./dist/extension.js",
   "contributes": {
@@ -34,54 +48,103 @@
       {
         "command": "md-to-docs.preview",
         "title": "Md2Docs: Open Preview",
-        "icon": "$(open-preview)"
+        "icon": {
+          "light": "media/preview-light.svg",
+          "dark": "media/preview-dark.svg"
+        }
       },
       {
         "command": "md-to-docs.exportDocx",
         "title": "Md2Docs: Save as Word (.docx)",
-        "icon": "$(file-text)"
+        "icon": {
+          "light": "media/word-light.svg",
+          "dark": "media/word-dark.svg"
+        }
       },
       {
         "command": "md-to-docs.exportPdf",
         "title": "Md2Docs: Save as PDF",
-        "icon": "$(file-pdf)"
+        "icon": {
+          "light": "media/pdf-light.svg",
+          "dark": "media/pdf-dark.svg"
+        }
+      },
+      {
+        "command": "md-to-docs.exportHtml",
+        "title": "Md2Docs: Save as HTML",
+        "icon": {
+          "light": "media/html-light.svg",
+          "dark": "media/html-dark.svg"
+        }
+      },
+      {
+        "command": "md-to-docs.share",
+        "title": "Md2Docs: Create Share Link",
+        "icon": {
+          "light": "media/share-light.svg",
+          "dark": "media/share-dark.svg"
+        }
+      },
+      {
+        "command": "md-to-docs.openShared",
+        "title": "Md2Docs: Open Shared Link"
       }
     ],
     "menus": {
       "editor/title": [
         {
           "command": "md-to-docs.preview",
-          "when": "resourceExtname == .md",
+          "when": "resourceExtname =~ /^\\.(md|markdown)$/i || resourceLangId == markdown",
           "group": "navigation@1"
         },
         {
           "command": "md-to-docs.exportDocx",
-          "when": "resourceExtname == .md",
+          "when": "resourceExtname =~ /^\\.(md|markdown)$/i || resourceLangId == markdown",
           "group": "navigation@2"
         },
         {
           "command": "md-to-docs.exportPdf",
-          "when": "resourceExtname == .md",
+          "when": "resourceExtname =~ /^\\.(md|markdown)$/i || resourceLangId == markdown",
           "group": "navigation@3"
+        },
+        {
+          "command": "md-to-docs.share",
+          "when": "resourceExtname =~ /^\\.(md|markdown)$/i || resourceLangId == markdown",
+          "group": "navigation@4"
         }
       ],
       "explorer/context": [
         {
           "command": "md-to-docs.exportDocx",
-          "when": "resourceExtname == .md",
+          "when": "resourceExtname =~ /^\\.(md|markdown)$/i || resourceLangId == markdown",
           "group": "md-to-docs@1"
         },
         {
           "command": "md-to-docs.exportPdf",
-          "when": "resourceExtname == .md",
+          "when": "resourceExtname =~ /^\\.(md|markdown)$/i || resourceLangId == markdown",
           "group": "md-to-docs@2"
         },
         {
           "command": "md-to-docs.preview",
-          "when": "resourceExtname == .md",
+          "when": "resourceExtname =~ /^\\.(md|markdown)$/i || resourceLangId == markdown",
           "group": "md-to-docs@3"
+        },
+        {
+          "command": "md-to-docs.share",
+          "when": "resourceExtname =~ /^\\.(md|markdown)$/i || resourceLangId == markdown",
+          "group": "md-to-docs@4"
         }
       ]
+    },
+    "configuration": {
+      "title": "Md2Docs",
+      "properties": {
+        "md-to-docs.shareBaseUrl": {
+          "type": "string",
+          "default": "https://md2docs.cybertechmind.com/",
+          "description": "Web app that share links open in."
+        }
+      }
     }
   },
   "scripts": {
@@ -92,10 +155,7 @@
   },
   "devDependencies": {
     "@types/vscode": "^1.85.0",
-    "esbuild": "^0.20.0",
-    "@vscode/vsce": "^2.22.0"
-  },
-  "dependencies": {
-    "docx": "^8.5.0"
+    "@vscode/vsce": "^2.22.0",
+    "esbuild": "^0.20.0"
   }
 }

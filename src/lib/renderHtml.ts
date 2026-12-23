@@ -4,20 +4,41 @@
    write per-element inline-style overrides that only affect that one block. */
 import katex from "katex";
 import { codeFontSize } from "./parser";
+import DOMPurify from "dompurify";
 
 export const esc = (s) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export const baseStyle = (st) =>
-  `font-family:${st.page.fontFamily};font-size:${st.page.fontSize}pt;color:${st.page.textColor};line-height:${st.page.lineHeight};`;
+  `font-family:${st.page.fontFamily};font-size:${st.page.fontSize}pt;color:${st.page.textColor};line-height:${st.page.lineHeight};overflow-wrap:break-word;`;
+
+/* Markdown files are untrusted input: no script URLs, no inline handlers. */
+// browsers ignore tabs and newlines inside a scheme, so strip them before testing
+const safeUrl = (u = "") => (/^(javascript|vbscript|data:text)/i.test(u.replace(/[\u0000-\u0020]/g, "")) ? "#" : u);
+
+/* Relative image paths resolve against the source file's folder (VS Code). */
+export function resolveSrc(src = "", base = "") {
+  if (!base || /^([a-z][a-z0-9+.-]*:|\/\/|#)/i.test(src)) return safeUrl(src);
+  try { return new URL(src.replace(/^\//, ""), base).href; } catch { return src; }
+}
+
+function sanitizeHtml(raw, base) {
+  // no DOM (tests, CLI): show the markup as text rather than guess at cleaning it
+  if (!DOMPurify.isSupported) return esc(raw);
+  const clean = DOMPurify.sanitize(raw, { FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select"] });
+  const doc = new DOMParser().parseFromString(`<body>${clean}</body>`, "text/html");
+  doc.body.querySelectorAll("img[src]").forEach((el) => el.setAttribute("src", resolveSrc(el.getAttribute("src"), base)));
+  return doc.body.innerHTML;
+}
 
 function wrapFlags(html, r) {
   if (r.italic) html = `<em>${html}</em>`;
   if (r.bold) html = `<strong>${html}</strong>`;
+  if (r.strike) html = `<del style="text-decoration:line-through;">${html}</del>`;
   return html;
 }
 
-function inlineHtml(runs, st) {
+function inlineHtml(runs, st, base = "") {
   if (!runs || (runs.length === 1 && runs[0].text === "")) return "&nbsp;";
   return runs
     .map((r) => {
@@ -37,12 +58,12 @@ function inlineHtml(runs, st) {
           return `<sup><a href="#fn-${esc(r.footnoteId)}" id="fnref-${esc(r.footnoteId)}" style="color:${st.link.color};text-decoration:none;font-weight:bold;font-size:0.78em;padding:0 1px;">[${esc(r.footnoteId)}]</a></sup>`;
         case "link": {
           const underline = st.link.underline !== false ? "text-decoration:underline;" : "text-decoration:none;";
-          return wrapFlags(`<a href="${esc(r.href)}" style="color:${st.link.color};${underline}">${text}</a>`, r);
+          return wrapFlags(`<a href="${esc(safeUrl(r.href))}" style="color:${st.link.color};${underline}">${text}</a>`, r);
         }
         case "image":
-          return wrapFlags(`<img src="${esc(r.src)}" alt="${esc(r.text || "")}" style="display:block;margin:12pt auto;max-width:100%;max-height:220px;border-radius:8px;object-fit:contain;" />`, r);
+          return wrapFlags(`<img src="${esc(resolveSrc(r.src, base))}" alt="${esc(r.text || "")}" style="display:block;margin:12pt auto;max-width:100%;max-height:220px;border-radius:8px;object-fit:contain;" />`, r);
         case "linked-image":
-          return wrapFlags(`<a href="${esc(r.href)}" style="display:inline-block;"><img src="${esc(r.src)}" alt="${esc(r.text || "")}" style="height:28px;margin:2px;vertical-align:middle;" /></a>`, r);
+          return wrapFlags(`<a href="${esc(safeUrl(r.href))}" style="display:inline-block;"><img src="${esc(resolveSrc(r.src, base))}" alt="${esc(r.text || "")}" style="height:28px;margin:2px;vertical-align:middle;" /></a>`, r);
         default:
           return wrapFlags(text, r);
       }
@@ -113,46 +134,30 @@ const ALERT_STYLES = {
   },
 };
 
-function listHtml(list, st, depth = 0) {
+function listHtml(list, st, base, depth = 0, attrs = "", style = "margin:2pt 0;padding-left:0;list-style:none;") {
   const tag = list.ordered ? "ol" : "ul";
-  const start = list.ordered && list.start > 1 ? Number(list.start) : 1;
-  const bulletSymbols = ["•", "◦", "▪"];
-  const bullet = bulletSymbols[depth % bulletSymbols.length];
+  const start = list.ordered ? Number(list.start ?? 1) : 1;
+  const bullet = ["•", "◦", "▪"][depth % 3];
+  const accent = st.heading.color || st.title.color;
 
   const items = list.items
     .map((it, idx) => {
-      const inline = it.inline || it;
       let marker = list.ordered ? `${start + idx}.` : bullet;
       if (it.checked !== undefined) {
+        const box = "display:inline-block;width:10pt;height:10pt;border-radius:2.5px;box-sizing:border-box;vertical-align:middle;";
         marker = it.checked
-          ? `<span style="display:inline-flex;align-items:center;justify-content:center;width:11pt;height:11pt;border:1.5px solid ${st.heading.color || st.title.color};border-radius:3px;background:${st.heading.color || st.title.color};color:#fff;font-size:8pt;line-height:1;font-weight:bold;">✓</span>`
-          : `<span style="display:inline-flex;align-items:center;justify-content:center;width:11pt;height:11pt;border:1.5px solid ${st.table.borderColor || '#888'};border-radius:3px;background:transparent;"></span>`;
+          ? `<span style="${box}border:1.5px solid ${accent};background:${accent};position:relative;"><span style="position:absolute;left:3.5px;top:1px;width:3px;height:6px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg);"></span></span>`
+          : `<span style="${box}border:1.5px solid #94a3b8;"></span>`;
       }
-      const child = it.children
-        ? listHtml({ ordered: it.children.ordered, start: it.children.start, items: it.children.items }, st, depth + 1)
-        : "";
-
-      if (it.isTask) {
-        const checkBg = it.checked ? "#10b981" : "#ffffff";
-        const checkBorder = it.checked ? "#059669" : "#cbd5e1";
-        const checkIcon = it.checked
-          ? `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`
-          : "";
-        const textStyle = it.checked ? "color:#334155;font-weight:500;" : "color:#475569;";
-
-        return `<li style="display:flex;align-items:center;margin:3.5pt 0;">` +
-          `<span style="display:inline-flex;align-items:center;justify-content:center;width:12.5pt;height:12.5pt;margin-right:7pt;background:${checkBg};border:1.5px solid ${checkBorder};border-radius:3.5px;flex-shrink:0;box-shadow:0 1px 2px rgba(0,0,0,0.06);">${checkIcon}</span>` +
-          `<div style="flex:1;min-width:0;${textStyle}">${inlineHtml(inline, st)}${child}</div>` +
-          `</li>`;
-      }
-
+      const child = it.children ? listHtml(it.children, st, base, depth + 1) : "";
       return `<li style="display:flex;align-items:flex-start;margin:3pt 0;">` +
-        `<span style="display:inline-flex;align-items:center;width:18pt;flex-shrink:0;user-select:none;line-height:inherit;">${marker}</span>` +
-        `<div style="flex:1;min-width:0;">${inlineHtml(inline, st)}${child}</div>` +
+        `<span style="display:inline-block;width:18pt;flex-shrink:0;user-select:none;">${marker}</span>` +
+        `<div style="flex:1;min-width:0;">${inlineHtml(it.inline, st, base)}${child}</div>` +
         `</li>`;
     })
     .join("");
-  return `<${tag} style="margin:2pt 0;padding-left:0;list-style:none;">${items}</${tag}>`;
+  const startAttr = list.ordered ? ` start="${start}"` : "";
+  return `<${tag}${startAttr}${attrs} style="${style}">${items}</${tag}>`;
 }
 
 /* Merge override CSS string into a base style string.
@@ -302,7 +307,7 @@ export function blockToHtml(block, st, opts = {}, overrides = {}) {
     case "heading": {
       const base = headingStyle(block, st);
       const style = mergeStyle(base, ov);
-      return `<h${block.level} id="${block.id}"${eidAttr} style="${style}">${inlineHtml(block.inline, st)}</h${block.level}>`;
+      return `<h${block.level} id="${block.id}"${eidAttr} style="${style}">${inlineHtml(block.inline, st, opts.assetBase)}</h${block.level}>`;
     }
     case "hr":
       return opts.hrPageBreak
@@ -314,9 +319,11 @@ export function blockToHtml(block, st, opts = {}, overrides = {}) {
       const size = codeFontSize(block.text, st.page.fontSize - 1);
       const radius = st.code.borderRadius !== undefined ? `${st.code.borderRadius}px` : "4px";
       const codeBorder = st.code.border ? `border:1px solid ${st.code.borderColor || "#e5e7eb"};` : "";
-      const base = `background:${st.code.bg};color:${st.code.color};padding:10pt;border-radius:${radius};${codeBorder}font-family:Consolas,'Courier New',monospace;font-size:${size}pt;line-height:1.45;white-space:pre;overflow:hidden;margin:8pt 0;`;
+      const base = `background:${st.code.bg};color:${st.code.color};padding:10pt;border-radius:${radius};${codeBorder}font-family:Consolas,'Courier New',monospace;font-size:${size}pt;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;margin:8pt 0;`;
       const style = mergeStyle(base, ov);
-      return `<pre${eidAttr} style="${style}">${esc(block.text)}</pre>`;
+      // one span per source line, so pagination can split between lines even when they wrap
+      const lines = block.text.split("\n").map((l) => `<span style="display:block;min-height:1.45em;">${esc(l)}</span>`).join("");
+      return `<pre${eidAttr} style="${style}">${lines}</pre>`;
     }
     case "blockquote": {
       const bqBorderWidth = st.blockquote.borderWidth || 3;
@@ -325,7 +332,7 @@ export function blockToHtml(block, st, opts = {}, overrides = {}) {
         : "background:transparent;padding:2pt 0 2pt 12pt;";
       const base = `border-left:${bqBorderWidth}px solid ${st.blockquote.borderColor};margin:10pt 0;${bqBg}color:${st.blockquote.color};${st.blockquote.italic ? "font-style:italic;" : ""}`;
       const style = mergeStyle(base, ov);
-      return `<blockquote${eidAttr} style="${style}">${block.lines.map((l) => inlineHtml(l, st)).join("<br/>")}</blockquote>`;
+      return `<blockquote${eidAttr} style="${style}">${block.lines.map((l) => inlineHtml(l, st, opts.assetBase)).join("<br/>")}</blockquote>`;
     }
     case "table": {
       const cellPad = "padding:5pt 8pt;";
@@ -333,7 +340,7 @@ export function blockToHtml(block, st, opts = {}, overrides = {}) {
       const th = block.headers
         .map((c, ci) => {
           const align = block.alignments?.[ci] || headerAlign;
-          return `<th style="${cellPad}background:${st.table.headerBg};color:${st.table.headerColor};border:1px solid ${st.table.borderColor};text-align:${align};font-weight:bold;">${inlineHtml(c, st)}</th>`;
+          return `<th style="${cellPad}background:${st.table.headerBg};color:${st.table.headerColor};border:1px solid ${st.table.borderColor};text-align:${align};font-weight:bold;">${inlineHtml(c, st, opts.assetBase)}</th>`;
         })
         .join("");
       const trs = block.rows
@@ -341,7 +348,7 @@ export function blockToHtml(block, st, opts = {}, overrides = {}) {
           const bg = st.table.striped && ri % 2 === 1 ? `background:${st.table.stripeColor};` : "";
           return `<tr>${r.map((c, ci) => {
             const align = block.alignments?.[ci] || "left";
-            return `<td style="${cellPad}border:1px solid ${st.table.borderColor};text-align:${align};${bg}">${inlineHtml(c, st)}</td>`;
+            return `<td style="${cellPad}border:1px solid ${st.table.borderColor};text-align:${align};${bg}">${inlineHtml(c, st, opts.assetBase)}</td>`;
           }).join("")}</tr>`;
         })
         .join("");
@@ -350,48 +357,13 @@ export function blockToHtml(block, st, opts = {}, overrides = {}) {
       return `<table${eidAttr} style="${style}"><thead><tr>${th}</tr></thead><tbody>${trs}</tbody></table>`;
     }
     case "html":
-      return `<div${eidAttr} style="margin:8pt 0;">${block.raw}</div>`;
-    case "list": {
-      const tag = block.ordered ? "ol" : "ul";
-      const start = block.ordered && block.start > 1 ? Number(block.start) : 1;
-      const base = `margin:8pt 0;padding-left:0;list-style:none;`;
-      const style = mergeStyle(base, ov);
-      const bulletSymbols = ["•", "◦", "▪"];
-      const bullet = bulletSymbols[0];
-      const items = block.items
-        .map((it, idx) => {
-          const inline = it.inline || it;
-          const child = it.children
-            ? listHtml({ ordered: it.children.ordered, start: it.children.start, items: it.children.items }, st, 1)
-            : "";
-
-          if (it.isTask) {
-            const checkBg = it.checked ? "#10b981" : "#ffffff";
-            const checkBorder = it.checked ? "#059669" : "#cbd5e1";
-            const checkIcon = it.checked
-              ? `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`
-              : "";
-            const textStyle = it.checked ? "color:#334155;font-weight:500;" : "color:#475569;";
-
-            return `<li style="display:flex;align-items:center;margin:4pt 0;">` +
-              `<span style="display:inline-flex;align-items:center;justify-content:center;width:13pt;height:13pt;margin-right:8pt;background:${checkBg};border:1.5px solid ${checkBorder};border-radius:4px;flex-shrink:0;box-shadow:0 1px 2px rgba(0,0,0,0.06);">${checkIcon}</span>` +
-              `<div style="flex:1;min-width:0;${textStyle}">${inlineHtml(inline, st)}${child}</div>` +
-              `</li>`;
-          }
-
-          const marker = block.ordered ? `${start + idx}.` : bullet;
-          return `<li style="display:flex;align-items:flex-start;margin:3pt 0;">` +
-            `<span style="display:inline-block;width:18pt;flex-shrink:0;user-select:none;line-height:inherit;">${marker}</span>` +
-            `<div style="flex:1;min-width:0;">${inlineHtml(inline, st)}${child}</div>` +
-            `</li>`;
-        })
-        .join("");
-      return `<${tag}${eidAttr} style="${style}">${items}</${tag}>`;
-    }
+      return `<div${eidAttr} class="raw-html" style="margin:8pt 0;">${sanitizeHtml(block.raw, opts.assetBase)}</div>`;
+    case "list":
+      return listHtml(block, st, opts.assetBase, 0, eidAttr, mergeStyle(`margin:8pt 0;padding-left:0;list-style:none;`, ov));
     case "callout": {
       const cfg = ALERT_STYLES[block.alertType] || ALERT_STYLES.note;
       const title = block.alertTitle || "Note";
-      const content = block.lines.map((l) => inlineHtml(l, st)).join("<br/>");
+      const content = block.lines.map((l) => inlineHtml(l, st, opts.assetBase)).join("<br/>");
       const base = `margin:10pt 0;padding:8pt 12pt;background:${cfg.bg};border-left:3.5px solid ${cfg.borderColor};border-radius:0 6px 6px 0;page-break-inside:avoid;`;
       const style = mergeStyle(base, ov);
       return `<div${eidAttr} class="gfm-callout gfm-callout-${block.alertType}" style="${style}">` +
@@ -416,7 +388,7 @@ export function blockToHtml(block, st, opts = {}, overrides = {}) {
       const notesHtml = (block.notes || [])
         .map((n) => {
           return `<li id="fn-${esc(n.id)}" style="margin:4pt 0;font-size:${Math.max(st.page.fontSize - 1.5, 8)}pt;color:${st.page.textColor};opacity:0.85;">` +
-            `${inlineHtml(n.runs, st)} <a href="#fnref-${esc(n.id)}" style="color:${st.link.color};text-decoration:none;margin-left:4pt;font-weight:bold;" title="Jump back">↩</a>` +
+            `${inlineHtml(n.runs, st, opts.assetBase)} <a href="#fnref-${esc(n.id)}" style="color:${st.link.color};text-decoration:none;margin-left:4pt;font-weight:bold;" title="Jump back">↩</a>` +
             `</li>`;
         })
         .join("");
@@ -430,7 +402,7 @@ export function blockToHtml(block, st, opts = {}, overrides = {}) {
     default: {
       const base = `margin:0 0 8pt 0;`;
       const style = mergeStyle(base, ov);
-      return `<p${eidAttr} style="${style}">${inlineHtml(block.inline, st)}</p>`;
+      return `<p${eidAttr} style="${style}">${inlineHtml(block.inline, st, opts.assetBase)}</p>`;
     }
   }
 }

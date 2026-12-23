@@ -1,8 +1,9 @@
-.vscode-test/
-node_modules/
-src/
-esbuild.mjs
-*.vsix
-.DS_Store
-*.map
+**
+!package.json
+!README.md
+!LICENSE
+!icon.png
+!icon.svg
 !dist/**
+dist/**/*.map
+!media/**

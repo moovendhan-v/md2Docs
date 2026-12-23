@@ -397,6 +397,7 @@ export const TEMPLATES = {
       heading: { fontSize: 15, color: "#ea580c", uppercase: false, rule: false, ruleColor: "#fed7aa", letterSpacing: 0 },
       table: { headerBg: "#fff7ed", headerColor: "#c2410c", borderColor: "#fed7aa", striped: true, stripeColor: "#fffaf0", headerAlign: "left" },
       blockquote: { borderColor: "#fb923c", italic: true, color: "#7c2d12", borderWidth: 3, bg: "transparent" },
+      code: { bg: "#fff7ed", color: "#7c2d12", borderRadius: 4, border: true, borderColor: "#fed7aa" },
       link: { color: "#dc2626", underline: true },
     },
   },

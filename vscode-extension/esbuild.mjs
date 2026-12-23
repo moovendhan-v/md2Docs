@@ -1,70 +1,64 @@
-// esbuild.mjs — bundles the extension + shared frontend lib into dist/extension.js
+// Builds the extension host (dist/extension.js) and the webview UI (dist/webview.*)
 import * as esbuild from "esbuild";
-import { argv } from "process";
-import * as fs from "fs";
-import * as path from "path";
+import fs from "fs";
+import path from "path";
+import { createRequire } from "module";
 
-const watch = argv.includes("--watch");
+const watch = process.argv.includes("--watch");
+const root = path.resolve("..");
+const require = createRequire(path.join(root, "package.json"));
 
-// Function to copy directory recursively
-function copyDirSync(src, dest) {
-  fs.mkdirSync(dest, { recursive: true });
-  let entries = fs.readdirSync(src, { withFileTypes: true });
-
-  for (let entry of entries) {
-    let srcPath = path.join(src, entry.name);
-    let destPath = path.join(dest, entry.name);
-
-    if (entry.isDirectory()) {
-      copyDirSync(srcPath, destPath);
-    } else {
-      fs.copyFileSync(srcPath, destPath);
-    }
-  }
+// The webview shares the website's source, so its dependencies come from the root.
+if (!fs.existsSync(path.join(root, "node_modules"))) {
+  console.error("Run `npm ci` in the repository root first: the webview is built from ../src.");
+  process.exit(1);
 }
 
-// Copy built client assets into extension dist/client folder
-const clientSrc = path.resolve("../dist");
-const clientDest = path.resolve("dist/client");
+// Tailwind → plain CSS (KaTeX is imported separately so esbuild can copy its fonts)
+const postcss = require("postcss");
+const tailwind = require("tailwindcss");
+const config = (await import(path.join(root, "tailwind.config.js"))).default;
+const source = fs.readFileSync(path.join(root, "app/globals.css"), "utf8").replace(/@import\s+"katex[^;]*;/, "");
+const css = await postcss([
+  tailwind({ ...config, content: [path.join(root, "src/**/*.{ts,tsx}")] }),
+  require("autoprefixer"),
+]).process(source, { from: path.join(root, "app/globals.css") });
+fs.mkdirSync(".tmp", { recursive: true });
+fs.writeFileSync(".tmp/globals.css", css.css);
 
-function copyClientAssets() {
-  if (fs.existsSync(clientSrc)) {
-    console.log(`Copying frontend client from ${clientSrc} to ${clientDest}...`);
-    fs.rmSync(clientDest, { recursive: true, force: true });
-    copyDirSync(clientSrc, clientDest);
-  } else {
-    console.warn(`Warning: Frontend client source folder not found at ${clientSrc}`);
-  }
-}
+fs.rmSync("dist", { recursive: true, force: true });
 
-copyClientAssets();
-
-const ctx = await esbuild.context({
+const host = {
   entryPoints: ["src/extension.js"],
   bundle: true,
   outfile: "dist/extension.js",
-  // VS Code extensions run in Node.js — mark vscode as external
   external: ["vscode"],
   format: "cjs",
   platform: "node",
   target: "node18",
-  sourcemap: true,
-  minify: false,
-  // Allow importing from ../src/lib/ (the shared frontend lib)
-  alias: {
-    "@shared/parser":     "../src/lib/parser.js",
-    "@shared/renderHtml": "../src/lib/renderHtml.js",
-    "@shared/templates":  "../src/lib/templates.js",
-  },
   logLevel: "info",
-});
+};
+
+const webview = {
+  entryPoints: { webview: "webview/main.tsx" },
+  bundle: true,
+  outdir: "dist",
+  format: "iife",
+  platform: "browser",
+  target: "chrome114",
+  jsx: "automatic",
+  minify: !watch,
+  tsconfig: path.join(root, "tsconfig.json"),
+  nodePaths: [path.join(root, "node_modules")],
+  define: { "process.env.NODE_ENV": '"production"' },
+  // fonts are inlined: the PDF capture runs in a frame that can't load webview URLs
+  loader: { ".woff2": "dataurl", ".woff": "empty", ".ttf": "empty" },
+  logLevel: "info",
+};
 
 if (watch) {
-  await ctx.watch();
+  for (const options of [host, webview]) await (await esbuild.context(options)).watch();
   console.log("Watching for changes…");
 } else {
-  await ctx.rebuild();
-  await ctx.dispose();
-  console.log("Build complete → dist/extension.js");
+  await Promise.all([esbuild.build(host), esbuild.build(webview)]);
 }
-

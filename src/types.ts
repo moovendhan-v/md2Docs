@@ -5,6 +5,7 @@ export interface MarkdownRun {
   src?: string;
   bold?: boolean;
   italic?: boolean;
+  strike?: boolean;
   math?: string;
   footnoteId?: string;
 }

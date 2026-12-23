@@ -108,6 +108,10 @@ const md2Docs = {
 *Generated dynamically using MD → Docs.*
 *md2docs.cybertechmind.com*
 
+## Share Links
+
+**Share** packs the document and its design into a view-only link (`/#share=…`). The part after `#` is never sent to a server. Expiry and a password are optional; images stored on your computer are not included.
+
 ## CLI Tool
 
 `md2Docs` now includes a command-line interface, allowing you to convert Markdown to styled Word documents directly from your terminal!
@@ -116,8 +120,14 @@ const md2Docs = {
 # Convert a markdown file to Word
 npx md2docs input.md -o output.docx
 
-# Use a specific template (e.g., modern, elegant, technical)
+# Use a specific template (e.g., boardroom, editorial, technical, modern, academic)
 npx md2docs input.md -t modern -o output.docx
 ```
 
+The CLI embeds PNG, JPEG and GIF images. Mermaid diagrams need a browser, so they appear as source code; use the web app or the VS Code extension to export them as pictures.
 
+## Tests
+
+```bash
+npm test
+```

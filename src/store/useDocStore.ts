@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { TEMPLATES, DEFAULT_MD } from "@/lib/templates";
+import { normalizeStyles } from "@/lib/styles";
 
 const clone = (o: any) => JSON.parse(JSON.stringify(o));
 
@@ -35,6 +36,7 @@ export interface DocStore {
   customTemplates: Record<string, any>;
   documentMeta: DocumentMeta;
   customCss: string;
+  assetBase: string; // base URL for relative image paths (VS Code)
 
   loadCustomTemplates: () => void;
   saveCustomTemplate: (template: any) => void;
@@ -66,6 +68,7 @@ export const useDocStore = create<DocStore>((set, get) => ({
   hrPageBreak: false,
   canvasLayout: "vertical",  // "vertical" | "horizontal"
   customCss: "",
+  assetBase: "",
 
   documentMeta: {
     title: "Technical Design & Architecture Proposal",
@@ -134,7 +137,7 @@ export const useDocStore = create<DocStore>((set, get) => ({
     const state = get();
     const source = state.customTemplates[templateKey] || TEMPLATES[templateKey];
     if (source) {
-      set({ templateKey, styles: clone(source.styles), elementOverrides: {} });
+      set({ templateKey, styles: normalizeStyles(source.styles), elementOverrides: {} });
     }
   },
   updateStyle: (group, key, value) =>
@@ -143,7 +146,7 @@ export const useDocStore = create<DocStore>((set, get) => ({
     const state = get();
     const source = state.customTemplates[state.templateKey] || TEMPLATES[state.templateKey];
     if (source) {
-      set({ styles: clone(source.styles), elementOverrides: {} });
+      set({ styles: normalizeStyles(source.styles), elementOverrides: {} });
     }
   },
   setDark: (dark) => {
