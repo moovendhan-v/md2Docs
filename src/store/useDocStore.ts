@@ -37,6 +37,8 @@ export interface DocStore {
   documentMeta: DocumentMeta;
   customCss: string;
   assetBase: string; // base URL for relative image paths (VS Code)
+  compact: boolean;
+  setCompact: (compact: boolean, remember?: boolean) => void;
 
   loadCustomTemplates: () => void;
   saveCustomTemplate: (template: any) => void;
@@ -69,6 +71,11 @@ export const useDocStore = create<DocStore>((set, get) => ({
   canvasLayout: "vertical",  // "vertical" | "horizontal"
   customCss: "",
   assetBase: "",
+  compact: typeof localStorage !== "undefined" && localStorage.getItem("md2docs_compact") === "1",
+  setCompact: (compact, remember = true) => {
+    if (remember) try { localStorage.setItem("md2docs_compact", compact ? "1" : "0"); } catch { /* private mode */ }
+    set({ compact });
+  },
 
   documentMeta: {
     title: "Technical Design & Architecture Proposal",

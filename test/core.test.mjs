@@ -5,7 +5,7 @@ import { Packer } from "docx";
 import { parseMarkdown, parseInline, plainText } from "../src/lib/parser.ts";
 import { exportDocx, wordFont } from "../src/lib/exportDocx.ts";
 import { TEMPLATES, DEFAULT_MD } from "../src/lib/templates.ts";
-import { normalizeStyles } from "../src/lib/styles.ts";
+import { normalizeStyles, compactStyles, compactHtml } from "../src/lib/styles.ts";
 import { encodeShare, decodeShare, readShareToken } from "../src/lib/share.ts";
 import { blocksToHtml } from "../src/lib/renderHtml.ts";
 
@@ -97,4 +97,19 @@ test("a crafted link cannot break out of style attributes", async () => {
   const opened = await decodeShare(await encodeShare({ m: "```\na\n```", s: { code: { bg: evil, color: evil } }, o: { 0: evil } }));
   const html = blocksToHtml(parseMarkdown(opened.markdown), opened.styles, {}, opened.elementOverrides);
   assert.doesNotMatch(html, /<img/);
+});
+
+test("compact mode tightens styles without changing the original", async () => {
+  const original = TEMPLATES.boardroom.styles;
+  const before = JSON.stringify(original);
+  const tight = compactStyles(original);
+  assert.equal(JSON.stringify(original), before);
+  assert.ok(tight.page.fontSize < original.page.fontSize);
+  assert.ok(tight.page.margin.top < 75);
+  assert.equal(compactHtml("margin:16pt 0 6pt 0;padding:10pt;"), "margin:8pt 0 3pt 0;padding:10pt;");
+  assert.match(await xml(await exportDocx(parseMarkdown("# a\n\n## b"), tight)), /w:before="160"/);
+});
+
+test("share links remember compact mode", async () => {
+  assert.equal((await decodeShare(await encodeShare({ m: "x", c: true }))).compact, true);
 });

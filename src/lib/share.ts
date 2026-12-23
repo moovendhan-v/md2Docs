@@ -103,6 +103,7 @@ export async function decodeShare(token: string, password = "") {
     documentMeta: doc.meta || {},
     tocOptions: doc.toc || {},
     hrPageBreak: Boolean(doc.hr),
+    compact: Boolean(doc.c),
     allowDownload: Boolean(doc.dl),
     expiresAt: Number(doc.exp) || 0,
   };

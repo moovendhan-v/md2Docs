@@ -1,6 +1,7 @@
 //@ts-nocheck
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDocStore } from "@/store/useDocStore";
+import { useViewStyles } from "@/store/viewStyles";
 import { TEMPLATES } from "@/lib/templates";
 import { parseMarkdown } from "@/lib/parser";
 import { blocksToHtml } from "@/lib/renderHtml";
@@ -54,7 +55,7 @@ function Editor({ embedded }) {
   const templateKey = useDocStore((s) => s.templateKey);
   const setTemplate = useDocStore((s) => s.setTemplate);
   const customTemplates = useDocStore((s) => s.customTemplates);
-  const styles = useDocStore((s) => s.styles);
+  const styles = useViewStyles();
   const elementOverrides = useDocStore((s) => s.elementOverrides);
   const hrPageBreak = useDocStore((s) => s.hrPageBreak);
   const dark = useDocStore((s) => s.dark);

@@ -11,6 +11,7 @@ import { Copy, Check, ExternalLink } from "lucide-react";
 
 export default function ShareDialog({ open, onOpenChange, baseUrl = "" }) {
   const markdown = useDocStore((s) => s.markdown);
+  const compact = useDocStore((s) => s.compact);
   const [expiry, setExpiry] = useState(7 * 86400e3);
   const [password, setPassword] = useState("");
   const [allowDownload, setAllowDownload] = useState(true);
@@ -29,7 +30,7 @@ export default function ShareDialog({ open, onOpenChange, baseUrl = "" }) {
         const token = await encodeShare({
           n: s.fileName, m: s.markdown, s: s.styles, o: s.elementOverrides,
           meta: s.documentMeta, toc: s.tocOptions, hr: s.hrPageBreak,
-          dl: allowDownload, exp: expiry ? Date.now() + expiry : 0,
+          c: s.compact, dl: allowDownload, exp: expiry ? Date.now() + expiry : 0,
         }, password);
         const base = baseUrl || (vscode ? DEFAULT_SHARE_BASE : `${window.location.origin}/`);
         if (!stale) setLink(`${base.replace(/#.*$/, "")}#share=${token}`);
@@ -38,7 +39,7 @@ export default function ShareDialog({ open, onOpenChange, baseUrl = "" }) {
       }
     }, 300);
     return () => { stale = true; clearTimeout(timer); };
-  }, [open, expiry, password, allowDownload, markdown, baseUrl]);
+  }, [open, expiry, password, allowDownload, markdown, compact, baseUrl]);
 
   const copy = async () => {
     if (vscode) vscode.postMessage({ type: "copy", text: link });

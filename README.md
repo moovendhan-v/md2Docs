@@ -108,6 +108,10 @@ const md2Docs = {
 *Generated dynamically using MD → Docs.*
 *md2docs.cybertechmind.com*
 
+## Compact Mode
+
+The **Compact** button under the preview tightens margins, spacing and type and shrinks pictures, so a document takes fewer pages. PDF, Word, HTML and share links follow it.
+
 ## Share Links
 
 **Share** packs the document and its design into a view-only link (`/#share=…`). The part after `#` is never sent to a server. Expiry and a password are optional; images stored on your computer are not included.

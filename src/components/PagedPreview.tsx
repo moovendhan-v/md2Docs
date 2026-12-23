@@ -1,6 +1,7 @@
 //@ts-nocheck
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, useCallback, memo } from "react";
 import { useDocStore } from "@/store/useDocStore";
+import { useViewStyles } from "@/store/viewStyles";
 import { getPageGeometry } from "@/lib/page";
 import { baseStyle } from "@/lib/renderHtml";
 import { fillMermaid, prepareMermaid } from "@/lib/mermaid";
@@ -9,7 +10,8 @@ import { paginate } from "@/lib/paginate";
 import { getVsCodeApi } from "@/lib/vscode";
 import { interpolate, pageLabel } from "@/lib/chrome";
 import { Button } from "@/components/ui/button";
-import { Plus, Minus, LayoutList, LayoutGrid } from "lucide-react";
+import { Plus, Minus, LayoutList, LayoutGrid, Shrink } from "lucide-react";
+import { compactHtml } from "@/lib/styles";
 import ElementInspector from "@/components/ElementInspector";
 
 /* ── element-type detection from clicked DOM node ───────────────────────────── */
@@ -77,7 +79,7 @@ const Html = memo(function Html({ html, ...props }) {
 /* ── main component ──────────────────────────────────────────────────────────── */
 
 export default function PagedPreview({ html: source, readOnly = false }) {
-  const styles = useDocStore((s) => s.styles);
+  const styles = useViewStyles();
   const pages = useDocStore((s) => s.pages);
   const setPages = useDocStore((s) => s.setPages);
   const canvasLayout = useDocStore((s) => s.canvasLayout);
@@ -114,7 +116,12 @@ export default function PagedPreview({ html: source, readOnly = false }) {
 
   const [layoutTick, setLayoutTick] = useState(0);
 
-  const html = useMemo(() => fillMermaid(source), [source, mermaidTick]);
+  const compact = useDocStore((s) => s.compact);
+  const setCompact = useDocStore((s) => s.setCompact);
+  const html = useMemo(
+    () => (compact ? compactHtml(fillMermaid(source)) : fillMermaid(source)),
+    [source, mermaidTick, compact]
+  );
   useEffect(() => {
     prepareMermaid(source).then((drawn) => drawn && setMermaidTick((t) => t + 1));
   }, [source]);
@@ -247,6 +254,19 @@ export default function PagedPreview({ html: source, readOnly = false }) {
           {isHorizontal
             ? <LayoutList className="h-3.5 w-3.5" />
             : <LayoutGrid  className="h-3.5 w-3.5" />}
+        </Button>
+
+        <div className="h-4 w-px bg-border mx-0.5" />
+
+        <Button
+          variant={compact ? "secondary" : "ghost"}
+          size="sm"
+          className="h-7 gap-1 px-2 text-xs"
+          aria-pressed={compact}
+          onClick={() => setCompact(!compact, !readOnly)}
+          title="Compact: tighter spacing, fewer pages (also applies to exports)"
+        >
+          <Shrink className="h-3.5 w-3.5" /> Compact
         </Button>
 
         <div className="h-4 w-px bg-border mx-0.5" />

@@ -3,6 +3,7 @@
    the VS Code extension both go through here. */
 import { Packer } from "docx";
 import { useDocStore } from "@/store/useDocStore";
+import { viewStyles } from "@/store/viewStyles";
 import { parseMarkdown } from "./parser";
 import { getPageGeometry } from "./page";
 import { headingPages } from "./paginate";
@@ -31,7 +32,7 @@ export async function buildDocxBlob() {
   const [{ exportDocx }, { browserAssets }, { capture, offscreenHost, clonePages }] = await Promise.all([
     import("./exportDocx"), import("./docxAssets"), import("./exportPdf"),
   ]);
-  const s = useDocStore.getState();
+  const s = { ...useDocStore.getState(), styles: viewStyles() };
   const geom = getPageGeometry(s.styles.page.margin || "normal");
   const assets = browserAssets({ assetBase: s.assetBase, contentWidth: geom.contentWidth });
 
@@ -60,7 +61,7 @@ export async function buildDocxBlob() {
 export async function buildPdfBlob() {
   await waitForPreview();
   const { renderPdf } = await import("./exportPdf");
-  return renderPdf(useDocStore.getState().styles);
+  return renderPdf(viewStyles());
 }
 
 export async function buildHtmlBlob() {
