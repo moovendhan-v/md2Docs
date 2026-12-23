@@ -36,6 +36,8 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match version $version" >&2
             exit 1
           fi
+      - name: Check the icon is within the Marketplace limit (1024 KB)
+        run: test "$(stat -c %s vscode-extension/icon.png)" -le 1048576
       - run: npm ci
       - run: npm test
       - run: npm ci
