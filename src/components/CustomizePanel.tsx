@@ -163,6 +163,8 @@ export default function CustomizePanel() {
   const markdown = useDocStore((s) => s.markdown);
   const setMarkdown = useDocStore((s) => s.setMarkdown);
   const st = styles;
+  const cover = useDocStore((s) => s.cover);
+  const setCover = useDocStore((s) => s.setCover);
 
   const u = (group, key, val) => updateStyle(group, key, val);
 
@@ -188,6 +190,31 @@ export default function CustomizePanel() {
       </div>
 
       <div className="flex-1 overflow-y-auto pr-0.5">
+
+        {/* ── COVER PAGE ── */}
+        <Section icon={Layout} title="Cover Page">
+          <ToggleField label="Add a cover page" checked={cover.enabled} onChange={(v) => setCover({ enabled: v })} />
+          {cover.enabled && (
+            <div className="space-y-1.5">
+              <SelectField
+                label="Layout"
+                value={cover.template}
+                options={[{ value: "executive", label: "Executive" }, { value: "modern", label: "Modern" }, { value: "academic", label: "Academic" }]}
+                onChange={(v) => setCover({ template: v })}
+              />
+              {["title", "subtitle", "author", "organization", "date", "version", "abstract"].map((key) => (
+                <input
+                  key={key}
+                  aria-label={`Cover ${key}`}
+                  className="h-7 w-full rounded-md border border-input bg-background px-2 text-xs"
+                  placeholder={key === "title" ? "Title (file name if blank)" : key === "date" ? "Date (today if blank)" : key[0].toUpperCase() + key.slice(1)}
+                  value={cover[key] || ""}
+                  onChange={(e) => setCover({ [key]: e.target.value })}
+                />
+              ))}
+            </div>
+          )}
+        </Section>
 
         {/* ── TABLE OF CONTENTS ── */}
         <Section icon={List} title="Table of Contents" defaultOpen>

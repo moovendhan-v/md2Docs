@@ -34,6 +34,7 @@ export default function SharedView({ token }) {
       const s = useDocStore.getState();
       useDocStore.setState({
         compact: shared.compact,
+        cover: shared.styles.coverPage || { enabled: false, template: "executive" },
         markdown: shared.markdown, fileName: shared.fileName, styles: shared.styles,
         elementOverrides: shared.elementOverrides, hrPageBreak: shared.hrPageBreak, assetBase: "", customCss: "",
         documentMeta: { ...s.documentMeta, ...shared.documentMeta },

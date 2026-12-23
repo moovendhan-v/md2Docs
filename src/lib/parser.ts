@@ -131,6 +131,12 @@ export function parseMarkdown(md: string): MarkdownBlock[] {
     }
     lastWasEmpty = false;
 
+    if (/^<!--\s*pagebreak\s*-->$/i.test(line.trim())) {
+      blocks.push({ type: "hr", pageBreak: true });
+      i++;
+      continue;
+    }
+
     // HTML comments are invisible
     if (line.trim().startsWith("<!--")) {
       while (i < lines.length && !lines[i].includes("-->")) i++;

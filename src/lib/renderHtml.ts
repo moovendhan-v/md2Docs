@@ -310,7 +310,7 @@ export function blockToHtml(block, st, opts = {}, overrides = {}) {
       return `<h${block.level} id="${block.id}"${eidAttr} style="${style}">${inlineHtml(block.inline, st, opts.assetBase)}</h${block.level}>`;
     }
     case "hr":
-      return opts.hrPageBreak
+      return opts.hrPageBreak || block.pageBreak
         ? `<hr class="page-break"${eidAttr} style="border:none;border-top:1px dashed ${st.table.borderColor};margin:14pt 0;" />`
         : `<hr${eidAttr} style="border:none;border-top:1px dashed ${st.table.borderColor};margin:14pt 0;" />`;
     case "mermaid":

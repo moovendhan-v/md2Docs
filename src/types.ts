@@ -12,6 +12,7 @@ export interface MarkdownRun {
 
 export interface MarkdownBlock {
   type: string; // "paragraph" | "heading" | "list" | "code" | "table" | "html" | "hr" | "blockquote" | "callout" | "math" | "toc" | "footnotes"
+  pageBreak?: boolean;
   level?: number;
   runs?: MarkdownRun[];
   items?: any[];

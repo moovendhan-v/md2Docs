@@ -154,6 +154,8 @@ export default function PagedPreview({ html: source, readOnly = false }) {
     };
   }, [html]);
 
+  const fileName = useDocStore((s) => s.fileName);
+
   useLayoutEffect(() => {
     const container = measureRef.current?.firstElementChild;
     if (!container) { setPages([]); return; }
@@ -162,12 +164,12 @@ export default function PagedPreview({ html: source, readOnly = false }) {
     const result = paginate(container, geom.contentHeight - footerReserve);
 
     if (styles.coverPage?.enabled) {
-      const coverHtml = renderCoverPageHtml(styles.coverPage, styles, docMeta || {}, geom);
+      const coverHtml = renderCoverPageHtml(styles.coverPage, styles, { title: fileName }, geom);
       if (coverHtml) result.unshift(`<div style="height:${geom.contentHeight}px;">${coverHtml}</div>`);
     }
 
     setPages(result.length ? result : [""]);
-  }, [html, styles, docMeta, setPages, geom.contentHeight, mermaidTick, showPageNumbers, layoutTick]);
+  }, [html, styles, fileName, setPages, geom.contentHeight, mermaidTick, showPageNumbers, layoutTick]);
 
   const wrapperRef = useRef(null);
 

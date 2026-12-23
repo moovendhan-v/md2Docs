@@ -38,6 +38,8 @@ export interface DocStore {
   customCss: string;
   assetBase: string; // base URL for relative image paths (VS Code)
   compact: boolean;
+  cover: any;
+  setCover: (patch: any, remember?: boolean) => void;
   setCompact: (compact: boolean, remember?: boolean) => void;
 
   loadCustomTemplates: () => void;
@@ -59,6 +61,16 @@ export interface DocStore {
   setCustomCss: (css: string) => void;
 }
 
+const NO_COVER = { enabled: false, template: "executive" };
+
+function storedCover() {
+  try {
+    return { ...NO_COVER, ...JSON.parse(localStorage.getItem("md2docs_cover") || "{}") };
+  } catch {
+    return NO_COVER;
+  }
+}
+
 export const useDocStore = create<DocStore>((set, get) => ({
   markdown: DEFAULT_MD,
   fileName: "document",
@@ -72,6 +84,12 @@ export const useDocStore = create<DocStore>((set, get) => ({
   customCss: "",
   assetBase: "",
   compact: typeof localStorage !== "undefined" && localStorage.getItem("md2docs_compact") === "1",
+  cover: storedCover(),
+  setCover: (patch, remember = true) => {
+    const cover = { ...get().cover, ...patch };
+    if (remember) try { localStorage.setItem("md2docs_cover", JSON.stringify(cover)); } catch { /* private mode */ }
+    set({ cover });
+  },
   setCompact: (compact, remember = true) => {
     if (remember) try { localStorage.setItem("md2docs_compact", compact ? "1" : "0"); } catch { /* private mode */ }
     set({ compact });

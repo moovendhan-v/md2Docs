@@ -522,7 +522,7 @@ export async function exportDocx(blocks: any[], st: any, fileName = "document", 
         await html(b.raw);
         break;
       case "hr":
-        if (opts.hrPageBreak) para({ pageBreakBefore: true, spacing: { after: 0 }, children: [] });
+        if (opts.hrPageBreak || b.pageBreak) para({ pageBreakBefore: true, spacing: { after: 0 }, children: [] });
         else para({ border: { bottom: { style: BorderStyle.DASHED, size: 6, color: borderColor, space: 1 } }, spacing: { before: tw(14), after: tw(14) }, children: [] });
         break;
       case "footnotes": {
