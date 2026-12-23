@@ -2,7 +2,7 @@
   "name": "md-to-docs",
   "displayName": "Md2Docs",
   "description": "Convert Markdown files to Word (.docx) and PDF with professional templates. Preview rendered output directly in VS Code.",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "publisher": "moovendhan-the-cybertechmind",
   "homepage": "https://md2docs.cybertechmind.com",
   "icon": "icon.png",
@@ -157,5 +157,14 @@
     "@types/vscode": "^1.85.0",
     "@vscode/vsce": "^2.22.0",
     "esbuild": "^0.20.0"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true,
+      "restrictedConfigurations": [
+        "md-to-docs.shareBaseUrl"
+      ]
+    },
+    "virtualWorkspaces": true
   }
 }
