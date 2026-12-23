@@ -74,6 +74,8 @@ npm ci
 cd vscode-extension && npm ci && npm run package
 ```
 
+Releases are published by GitHub Actions (`.github/workflows/release-vscode.yml`): set the new `version`, merge, then push a `vscode-v<version>` tag.
+
 Word paginates text itself, so page breaks in `.docx` can differ slightly from the preview.
 
 ---
