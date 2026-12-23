@@ -20,6 +20,7 @@ Visit the website at [md2docs.cybertechmind.com](https://md2docs.cybertechmind.c
 
 [![Md2Docs Alternative Banner](https://cdn.jsdelivr.net/gh/moovendhan-v/md2Docs@refs/heads/main/vscode-extension/assets/banner2.png)](https://md2docs.cybertechmind.com)
 
+- **Compact Mode**: The **Compact** button under the preview fits a document onto fewer pages, in the preview and in exports.
 - **Share Links**: Send a view-only link that carries the document inside it, with optional expiry and password. Open one with **Md2Docs: Open Shared Link**, or in any browser.
 
 ---

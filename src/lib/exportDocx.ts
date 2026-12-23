@@ -12,6 +12,7 @@ import {
 } from "docx";
 import { codeFontSize, plainText } from "./parser";
 import { getPageGeometry } from "./page";
+import { COMPACT } from "./styles";
 import { interpolate } from "./chrome";
 import { latexToDocx } from "./math";
 
@@ -101,6 +102,8 @@ export async function exportDocx(blocks: any[], st: any, fileName = "document", 
   // Word's "multiple" line spacing is relative to the font's own ~1.15 line height.
   const lineFor = (lh) => Math.round((lh / 1.15) * 240);
   const bodyLine = lineFor(st.page.lineHeight || 1.5);
+  const space = st.page.compact ? COMPACT.space : 1;
+  const image = st.page.compact ? COMPACT.image : 1;
 
   const numbering = { config: [] };
   const anchors = new Map();
@@ -118,7 +121,7 @@ export async function exportDocx(blocks: any[], st: any, fileName = "document", 
   /* ── images ─────────────────────────────────────────────────────────────── */
   const picture = (img, maxW, maxH, alt = "") => {
     let { width, height } = img;
-    const scale = Math.min(1, maxW / width, maxH / height);
+    const scale = Math.min(1, maxW / width, (maxH * image) / height);
     width = Math.max(1, Math.round(width * scale));
     height = Math.max(1, Math.round(height * scale));
     return new ImageRun({
@@ -192,7 +195,8 @@ export async function exportDocx(blocks: any[], st: any, fileName = "document", 
   }
 
   const children = [];
-  const para = (p) => children.push(new Paragraph(p));
+  const tighten = (s) => ({ ...s, ...(s.before ? { before: Math.round(s.before * space) } : {}), ...(s.after ? { after: Math.round(s.after * space) } : {}) });
+  const para = (p) => children.push(new Paragraph(p.spacing && space !== 1 ? { ...p, spacing: tighten(p.spacing) } : p));
   // Word merges touching borders/shading of adjacent paragraphs; a tiny spacer keeps blocks apart.
   const spacer = (after = 120) => para({ spacing: { before: 0, after, line: 40, lineRule: "exact" }, children: [] });
 
@@ -253,7 +257,7 @@ export async function exportDocx(blocks: any[], st: any, fileName = "document", 
         width: { size: widths[c], type: WidthType.DXA },
         shading: isHeader ? { type: ShadingType.CLEAR, fill: hex(st.table.headerBg) }
           : striped ? { type: ShadingType.CLEAR, fill: hex(st.table.stripeColor, "F9FAFB") } : undefined,
-        margins: { top: tw(5), bottom: tw(5), left: tw(8), right: tw(8) },
+        margins: { top: tw(st.page.compact ? 3 : 5), bottom: tw(st.page.compact ? 3 : 5), left: tw(8), right: tw(8) },
         children: [new Paragraph({
           alignment: ALIGN[alignments[c] || (isHeader ? st.table.headerAlign : "") || "left"],
           spacing: { line: bodyLine, lineRule: LineRuleType.AUTO },

@@ -102,9 +102,11 @@ class MarkdownView {
       await this.webview.postMessage({ type: "share", token: this.shareToken });
       this.markReady();
     } else if (msg.type === "ready") {
-      await this.webview.postMessage({ type: "init", templateKey: this.templateKey });
+      await this.webview.postMessage({ type: "init", templateKey: this.templateKey, compact: this.context.globalState.get("compact", false) });
       await this.send(true);
       this.markReady();
+    } else if (msg.type === "compact") {
+      await this.context.globalState.update("compact", msg.value);
     } else if (msg.type === "requestExport") {
       await this.export(msg.format, msg.name);
     } else if (msg.type === "requestShare") {

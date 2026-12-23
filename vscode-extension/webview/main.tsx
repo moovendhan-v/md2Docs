@@ -28,10 +28,19 @@ new MutationObserver(syncTheme).observe(document.body, { attributes: true, attri
 useDocStore.setState({ markdown: "" });
 const root = createRoot(document.getElementById("root"));
 
+// a share link brings its own setting, which is not the user's preference
+if (mode !== "shared") {
+  useDocStore.subscribe((state, previous) => {
+    if (state.compact !== previous.compact) vscode.postMessage({ type: "compact", value: state.compact });
+  });
+}
+
 window.addEventListener("message", async ({ data: msg }) => {
   const store = useDocStore.getState();
-  if (msg.type === "init" && msg.templateKey) {
-    store.setTemplate(msg.templateKey);
+  if (msg.type === "init") {
+    // the extension keeps the choice, so command exports use it too
+    store.setCompact(Boolean(msg.compact), false);
+    if (msg.templateKey) store.setTemplate(msg.templateKey);
   } else if (msg.type === "share") {
     root.render(<SharedView token={msg.token} />);
   } else if (msg.type === "document") {

@@ -2,6 +2,7 @@
 /* What someone sees when they open a share link: the same paginated preview, read-only. */
 import { useEffect, useMemo, useState } from "react";
 import { useDocStore } from "@/store/useDocStore";
+import { useViewStyles } from "@/store/viewStyles";
 import { decodeShare } from "@/lib/share";
 import { parseMarkdown } from "@/lib/parser";
 import { blocksToHtml } from "@/lib/renderHtml";
@@ -21,7 +22,7 @@ export default function SharedView({ token }) {
   const [busy, setBusy] = useState("");
 
   const markdown = useDocStore((s) => s.markdown);
-  const styles = useDocStore((s) => s.styles);
+  const styles = useViewStyles();
   const overrides = useDocStore((s) => s.elementOverrides);
   const tocOptions = useDocStore((s) => s.tocOptions);
   const hrPageBreak = useDocStore((s) => s.hrPageBreak);
@@ -32,6 +33,7 @@ export default function SharedView({ token }) {
       const shared = await decodeShare(token, pass);
       const s = useDocStore.getState();
       useDocStore.setState({
+        compact: shared.compact,
         markdown: shared.markdown, fileName: shared.fileName, styles: shared.styles,
         elementOverrides: shared.elementOverrides, hrPageBreak: shared.hrPageBreak, assetBase: "", customCss: "",
         documentMeta: { ...s.documentMeta, ...shared.documentMeta },
