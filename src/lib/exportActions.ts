@@ -7,6 +7,7 @@ import { viewStyles } from "@/store/viewStyles";
 import { parseMarkdown } from "./parser";
 import { getPageGeometry } from "./page";
 import { headingPages } from "./paginate";
+import { layerHtml, today } from "./layers";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -47,6 +48,8 @@ export async function buildDocxBlob() {
     }
   }
 
+  if (s.styles.elements?.length) assets.layers = await drawLayers(s.styles.elements, s.fileName, offscreenHost, capture);
+
   const doc = await exportDocx(parseMarkdown(s.markdown), s.styles, s.fileName, {
     hrPageBreak: s.hrPageBreak,
     documentMeta: s.documentMeta,
@@ -56,6 +59,30 @@ export async function buildDocxBlob() {
     assets,
   });
   return Packer.toBlob(doc);
+}
+
+/* Word can't place things freely, so it gets the design as a picture per page kind. */
+async function drawLayers(elements, title, offscreenHost, capture) {
+  const meta = { title, date: today() };
+  const host = offscreenHost();
+  try {
+    const draw = async (page) => {
+      const html = layerHtml(elements, page, meta);
+      const node = document.createElement("div");
+      node.style.cssText = "position:relative;width:794px;height:1123px;overflow:hidden;";
+      node.innerHTML = html;
+      host.appendChild(node);
+      await Promise.all(Array.from(node.querySelectorAll("img")).map((img) => img.decode().catch(() => {})));
+      const canvas = await capture(node, "transparent");
+      const b64 = canvas.toDataURL("image/png").split(",")[1];
+      return { data: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), type: "png" };
+    };
+    const first = await draw(0);
+    const same = layerHtml(elements, 0, meta) === layerHtml(elements, 1, meta);
+    return { first, rest: same ? first : await draw(1) };
+  } finally {
+    host.remove();
+  }
 }
 
 export async function buildPdfBlob() {

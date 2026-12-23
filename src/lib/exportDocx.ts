@@ -71,6 +71,8 @@ export interface DocxAssets {
   image?: (src: string) => Promise<any>;       // → { data, type, width, height } | null
   mermaid?: (code: string) => Promise<any>;
   watermark?: (cfg: any, fontFamily: string) => Promise<any>;
+  /* a template's placed elements as full-page pictures */
+  layers?: { first?: any; rest?: any };
   cover?: any;                                  // full-page image of the preview cover
 }
 
@@ -562,7 +564,22 @@ export async function exportDocx(blocks: any[], st: any, fileName = "document", 
   const chromeText = (t) => interpolate(t.replace(/{{page}}/gi, "\u0001").replace(/{{totalPages}}/gi, "\u0002"), meta)
     .replace(/\u0001/g, "{{page}}").replace(/\u0002/g, "{{totalPages}}");
 
+  const buildChrome = async (layer) => {
   const headerKids = [];
+  if (layer) {
+    headerKids.push(new Paragraph({
+      spacing: { after: 0 },
+      children: [new ImageRun({
+        data: layer.data, type: layer.type, transformation: { width: 794, height: 1123 },
+        floating: {
+          behindDocument: true, allowOverlap: true,
+          horizontalPosition: { relative: HorizontalPositionRelativeFrom.PAGE, offset: 0 },
+          verticalPosition: { relative: VerticalPositionRelativeFrom.PAGE, offset: 0 },
+        },
+        altText: { title: "template", description: "template design", name: "template" },
+      })],
+    }));
+  }
   const wm = st.watermark;
   if (wm?.enabled && wm.text) {
     let img = null;
@@ -647,6 +664,16 @@ export async function exportDocx(blocks: any[], st: any, fileName = "document", 
       children: fieldRuns(numberTemplate, numberRun),
     }));
   }
+    return { headerKids, footerKids, fieldStyle };
+  };
+
+  const { layers } = assets;
+  const differs = Boolean(layers) && layers.first !== layers.rest;
+  const main = await buildChrome(layers?.rest);
+  const front = differs ? await buildChrome(layers.first) : null;
+  const headerOf = (kids) => (kids.length ? new Header({ children: kids }) : undefined);
+  const footerOf = (kids) => (kids.length ? new Footer({ children: kids }) : undefined);
+  const { fieldStyle } = main;
 
   /* ── page set-up ────────────────────────────────────────────────────────── */
   const style = st.page.borderStyle || "none";
@@ -670,6 +697,7 @@ export async function exportDocx(blocks: any[], st: any, fileName = "document", 
   }
   sections.push({
     properties: {
+      titlePage: differs,
       page: {
         size,
         margin: {
@@ -684,8 +712,8 @@ export async function exportDocx(blocks: any[], st: any, fileName = "document", 
         borders: pageEdge ? { pageBorderTop: pageEdge, pageBorderBottom: pageEdge, pageBorderLeft: pageEdge, pageBorderRight: pageEdge, pageBorders: { offsetFrom: "page" } } : undefined,
       },
     },
-    headers: headerKids.length ? { default: new Header({ children: headerKids }) } : undefined,
-    footers: footerKids.length ? { default: new Footer({ children: footerKids }) } : undefined,
+    headers: { default: headerOf(main.headerKids), first: front ? headerOf(front.headerKids) || new Header({ children: [new Paragraph({})] }) : undefined },
+    footers: { default: footerOf(main.footerKids), first: front ? footerOf(front.footerKids) : undefined },
     children,
   });
 

@@ -6,6 +6,7 @@ import * as path from "path";
 import * as fs from "fs";
 import { TEMPLATES } from "../../src/lib/templates";
 import { readShareToken } from "../../src/lib/share";
+import { TEMPLATE_FILE, parseTemplate } from "../../src/lib/templateFile";
 import { combineMarkdown, byPath } from "../../src/lib/combine";
 
 const FORMATS = {
@@ -26,6 +27,40 @@ function targetUri(arg) {
   if (isMarkdown(active)) return active.uri;
   if (lastMarkdown) return lastMarkdown;
   return vscode.window.visibleTextEditors.map((e) => e.document).find(isMarkdown)?.uri;
+}
+
+const IMAGE_TYPES = { ".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".gif": "gif", ".webp": "webp", ".svg": "svg+xml" };
+
+/* The nearest md2docs.template.json, from the document's folder up to the
+   workspace root. Picture paths in it are read and embedded. */
+async function findTemplate(uri) {
+  if (!uri || uri.scheme === "untitled") return;
+  const top = vscode.workspace.getWorkspaceFolder(uri)?.uri.path;
+  let folder = vscode.Uri.joinPath(uri, "..");
+  for (;;) {
+    const file = vscode.Uri.joinPath(folder, TEMPLATE_FILE);
+    let bytes;
+    try { bytes = await vscode.workspace.fs.readFile(file); } catch { /* not here */ }
+    if (bytes) {
+      try {
+        const data = JSON.parse(Buffer.from(bytes).toString("utf8"));
+        for (const el of data.elements || data.styles?.elements || []) {
+          const type = el?.type === "image" && typeof el.src === "string" && IMAGE_TYPES[path.posix.extname(el.src).toLowerCase()];
+          // only pictures kept beside the template
+          if (!type || /^([a-z]+:|\/)/i.test(el.src) || el.src.split("/").includes("..")) continue;
+          const picture = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(folder, el.src));
+          el.src = `data:image/${type};base64,${Buffer.from(picture).toString("base64")}`;
+        }
+        const json = JSON.stringify(data);
+        return { json, name: parseTemplate(json).name };
+      } catch (err) {
+        vscode.window.showWarningMessage(`Md2Docs: ${TEMPLATE_FILE} was ignored — ${err.message}`);
+        return;
+      }
+    }
+    if (!top || folder.path === top || folder.path === "/" || !folder.path.startsWith(top)) return;
+    folder = vscode.Uri.joinPath(folder, "..");
+  }
 }
 
 /* A document that only exists inside a share link. */
@@ -60,6 +95,9 @@ class MarkdownView {
     this.ready = new Promise((resolve) => (this.markReady = resolve));
 
     this.setRoots();
+    const watcher = vscode.workspace.createFileSystemWatcher(`**/${TEMPLATE_FILE}`);
+    const retemplate = () => this.sendTemplate();
+    this.disposables.push(watcher, watcher.onDidChange(retemplate), watcher.onDidCreate(retemplate));
     this.disposables.push(
       webview.onDidReceiveMessage((msg) => this.onMessage(msg)),
       vscode.workspace.onDidChangeTextDocument((e) => {
@@ -78,10 +116,20 @@ class MarkdownView {
     this.webview.options = { enableScripts: true, localResourceRoots: roots };
   }
 
+  async sendTemplate() {
+    if (this.mode === "shared" || this.mode === "export") return;
+    const found = await findTemplate(this.uri);
+    if (found && found.json !== this.template) {
+      this.template = found.json;
+      await this.webview.postMessage({ type: "templateFile", json: found.json });
+    }
+  }
+
   setDocument(uri) {
     if (this.uri?.toString() === uri.toString()) return;
     this.uri = uri;
     this.send(true);
+    this.sendTemplate();
   }
 
   scheduleSend() {
@@ -109,6 +157,8 @@ class MarkdownView {
       this.markReady();
     } else if (msg.type === "ready") {
       await this.webview.postMessage({ type: "init", templateKey: this.templateKey, compact: this.context.globalState.get("compact", false), cover: this.context.globalState.get("cover") });
+      await this.sendTemplate();
+      if (this.templateJson) await this.webview.postMessage({ type: "templateFile", json: this.templateJson });
       await this.send(true);
       this.markReady();
     } else if (msg.type === "compact") {
@@ -123,6 +173,13 @@ class MarkdownView {
       await vscode.env.clipboard.writeText(msg.text);
     } else if (msg.type === "openShared") {
       openShared(this.context, msg.link);
+    } else if (msg.type === "saveTemplate") {
+      const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+      const target = await vscode.window.showSaveDialog({
+        defaultUri: folder && vscode.Uri.joinPath(folder, TEMPLATE_FILE),
+        filters: { "Md2Docs template": ["json"] },
+      });
+      if (target) await vscode.workspace.fs.writeFile(target, Buffer.from(msg.text, "utf8"));
     } else if (msg.type === "saveMarkdown") {
       const target = await askWhereToSave(untitled(msg.name), "md");
       if (target) await vscode.workspace.fs.writeFile(target, Buffer.from(msg.text, "utf8"));
@@ -228,8 +285,10 @@ async function save(target, format, generate) {
   });
 }
 
-async function pickTemplate() {
+async function pickTemplate(uri) {
   const items = Object.entries(TEMPLATES).map(([key, t]) => ({ label: t.name, description: key, key }));
+  const file = await findTemplate(uri);
+  if (file) items.unshift({ label: file.name, description: TEMPLATE_FILE, key: "", json: file.json });
   return vscode.window.showQuickPick(items, { placeHolder: "Choose a document template…", matchOnDescription: true });
 }
 
@@ -240,7 +299,7 @@ async function exportCommand(context, format, arg) {
     vscode.window.showErrorMessage("Md2Docs: Open a Markdown file first.");
     return;
   }
-  const template = await pickTemplate();
+  const template = await pickTemplate(uri);
   if (!template) return;
   const target = await askWhereToSave(uri, format);
   if (!target) return;
@@ -259,6 +318,7 @@ async function runExport(context, format, uri, template, target, content) {
     );
     const view = new MarkdownView(context, panel.webview, "export", uri, template.key);
     view.content = content;
+    view.templateJson = template.json;
     const closed = panel.onDidDispose(() => view.dispose());
     try {
       const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("The exporter did not start")), 60000));
@@ -323,7 +383,7 @@ async function combineCommand(context, arg, selection) {
     { placeHolder: `Combine ${files.length} files into…` }
   );
   if (!format) return;
-  const template = await pickTemplate();
+  const template = await pickTemplate(files[0]);
   if (!template) return;
   const source = vscode.Uri.joinPath(root, `${path.posix.basename(root.path) || "combined"}.md`);
   const target = await askWhereToSave(source, format.key);

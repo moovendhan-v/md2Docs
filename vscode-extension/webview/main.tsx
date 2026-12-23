@@ -9,6 +9,7 @@ import SharedView from "@/components/SharedView";
 import { useDocStore } from "@/store/useDocStore";
 import { buildDocxBlob, buildPdfBlob, buildHtmlBlob } from "@/lib/exportActions";
 import { getVsCodeApi } from "@/lib/vscode";
+import { parseTemplate } from "@/lib/templateFile";
 
 const vscode = getVsCodeApi();
 const mode = document.body.dataset.mode || "preview";
@@ -43,6 +44,14 @@ window.addEventListener("message", async ({ data: msg }) => {
     store.setCompact(Boolean(msg.compact), false);
     if (msg.cover) store.setCover(msg.cover, false);
     if (msg.templateKey) store.setTemplate(msg.templateKey);
+  } else if (msg.type === "templateFile") {
+    const template = parseTemplate(msg.json);
+    useDocStore.setState({
+      customTemplates: { ...store.customTemplates, [template.id]: template },
+      templateKey: template.id,
+      styles: template.styles,
+      elementOverrides: {},
+    });
   } else if (msg.type === "share") {
     root.render(<SharedView token={msg.token} />);
   } else if (msg.type === "document") {
