@@ -1,270 +1,346 @@
 //@ts-nocheck
-/* Open Markdown from a GitHub repository and commit it back. Web only: in VS
-   Code the editor already does this. Hidden until the server has a GitHub app. */
-import { useEffect, useState } from "react";
+/* GitHub on the website, laid out like md2slides: repositories in a left
+   sidebar, Commit at the top, branch and sync along the bottom. Hidden until
+   the server has a GitHub app; VS Code has its own Git. */
+import { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDocStore } from "@/store/useDocStore";
-import { parseTemplate, templateToJson, TEMPLATE_FILE } from "@/lib/templateFile";
-import { Github, RefreshCw, ExternalLink } from "lucide-react";
+import { useGitStore, keyOf, splitKey, isChanged, changedKeys } from "@/store/useGitStore";
+import { TEMPLATE_FILE } from "@/lib/templateFile";
+import {
+  Github, Plus, Settings, LogOut, LayoutGrid, FilePen, PanelLeft, ChevronRight, ChevronDown, Folder, FileText,
+  Lock, GitBranch, GitCommitHorizontal, CheckCircle2, RefreshCw, Undo2, ExternalLink, Check,
+} from "lucide-react";
 
-async function call(url, init) {
-  const res = await fetch(url, init);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || "GitHub request failed"), { status: res.status });
-  return data;
-}
-const query = (o) => new URLSearchParams(o).toString();
-const baseName = (path) => path.split("/").pop().replace(/\.(md|markdown)$/i, "");
-const folderOf = (path) => path.split("/").slice(0, -1);
-const rawBase = (repo, ref, folder) =>
-  `${window.location.origin}/api/gh/raw/${repo.split("/").concat(ref, folder).map(encodeURIComponent).join("/")}/`;
+const isMarkdown = (p) => /\.(md|markdown)$/i.test(p);
+const signIn = () => window.location.assign("/api/auth/github/login");
 
-/* The nearest md2docs.template.json above the file, pictures embedded. */
-async function repoTemplate(repo, ref, path, paths) {
-  const folders = folderOf(path);
-  for (let n = folders.length; n >= 0; n--) {
-    const file = [...folders.slice(0, n), TEMPLATE_FILE].join("/");
-    if (!paths.includes(file)) continue;
-    const data = JSON.parse((await call(`/api/gh/file?${query({ repo, ref, path: file })}`)).text);
-    for (const el of data.elements || data.styles?.elements || []) {
-      if (el?.type !== "image" || typeof el.src !== "string" || /^[a-z]+:|^\/|\.\./i.test(el.src)) continue;
-      const picture = [...folders.slice(0, n), el.src].join("/");
-      el.src = (await call(`/api/gh/file?${query({ repo, ref, path: picture, as: "dataurl" })}`)).dataUrl;
-    }
-    return parseTemplate(JSON.stringify(data));
-  }
-}
-
-const select = "h-8 w-full rounded-md border border-input bg-background px-2 text-xs";
-
-export default function GitHubSync({ onLoad }) {
-  const markdown = useDocStore((s) => s.markdown);
-  const fileName = useDocStore((s) => s.fileName);
-  const [account, setAccount] = useState(null);
-  const [open, setOpen] = useState(false);
-  const [repos, setRepos] = useState([]);
-  const [repo, setRepo] = useState("");
-  const [branches, setBranches] = useState([]);
-  const [branch, setBranch] = useState("");
-  const [paths, setPaths] = useState([]);
-  const [filter, setFilter] = useState("");
-  const [opened, setOpened] = useState(null); // { repo, branch, path, sha, text }
-  const [target, setTarget] = useState("");
-  const [message, setMessage] = useState("");
-  const [pullRequest, setPullRequest] = useState(false);
-  const [busy, setBusy] = useState("");
-  const [note, setNote] = useState(null); // { text, url, bad }
-  const [newer, setNewer] = useState(null); // GitHub's version when both sides changed
-
-  useEffect(() => {
-    fetch("/api/auth/me").then((r) => r.json()).then(setAccount).catch(() => {});
-    const url = new URL(window.location.href);
-    const error = url.searchParams.get("auth_error");
-    if (error || url.searchParams.has("github")) {
-      setOpen(true);
-      if (error) setNote({ text: error, bad: true });
-      url.searchParams.delete("github");
-      url.searchParams.delete("auth_error");
-      window.history.replaceState(null, "", url);
-    }
-  }, []);
-
-  const run = async (label, work) => {
-    setBusy(label);
-    setNote(null);
-    try {
-      await work();
-    } catch (err) {
-      if (err.status === 401) setAccount((a) => ({ ...a, user: null }));
-      setNote({ bad: true, text: err.status === 409 || err.status === 422
-        ? "GitHub has a different version of this file. Press Get latest first."
-        : err.message });
-    } finally {
-      setBusy("");
-    }
-  };
-
-  useEffect(() => {
-    if (open && account?.user && !repos.length) run("Loading repositories…", async () => setRepos(await call("/api/gh/repos")));
-  }, [open, account]);
-
-  const loadTree = async (id, ref) => {
-    const tree = await call(`/api/gh/tree?${query({ repo: id, ref })}`);
-    setPaths(tree.paths);
-    if (tree.truncated) setNote({ text: "This repository is very large, so some files aren't listed." });
-  };
-  const chooseRepo = (id) => run("Loading…", async () => {
-    const found = repos.find((r) => r.id === id);
-    setRepo(id);
-    setPaths([]);
-    setBranch(found?.branch || "");
-    if (!found) return;
-    setBranches(await call(`/api/gh/branches?${query({ repo: id })}`));
-    await loadTree(id, found.branch);
-  });
-  const chooseBranch = (ref) => run("Loading…", async () => {
-    setBranch(ref);
-    await loadTree(repo, ref);
-  });
-
-  const show = async (next) => {
-    const folder = folderOf(next.path);
-    onLoad(next.text, baseName(next.path));
-    useDocStore.setState({ assetBase: rawBase(next.repo, next.branch, folder), elementOverrides: {} });
-    setOpened(next);
-    setTarget(next.path);
-    setMessage(`Update ${next.path}`);
-    setNewer(null);
-    const template = await repoTemplate(next.repo, next.branch, next.path, paths).catch((err) => {
-      setNote({ bad: true, text: `${TEMPLATE_FILE} was ignored: ${err.message}` });
+/* ["docs/a.md", "b.md"] → folders first, then files */
+function buildTree(paths) {
+  const root = [];
+  for (const path of paths) {
+    let level = root;
+    const parts = path.split("/");
+    parts.forEach((name, i) => {
+      const folder = i < parts.length - 1;
+      let node = level.find((n) => n.name === name && Boolean(n.children) === folder);
+      if (!node) level.push((node = { name, path: parts.slice(0, i + 1).join("/"), children: folder ? [] : null }));
+      level = node.children;
     });
-    if (template) {
-      const s = useDocStore.getState();
-      useDocStore.setState({ customTemplates: { ...s.customTemplates, [template.id]: template }, templateKey: template.id, styles: template.styles });
+  }
+  const sort = (nodes) => nodes.sort((a, b) => Boolean(b.children) - Boolean(a.children) || a.name.localeCompare(b.name))
+    .map((n) => (n.children ? { ...n, children: sort(n.children) } : n));
+  return sort(root);
+}
+
+function Row({ depth, active, dirty, onClick, title, children }) {
+  return (
+    <button type="button" title={title} onClick={onClick} style={{ paddingLeft: 6 + depth * 14 }}
+      className={`flex h-7 w-full items-center gap-1.5 rounded-md pr-2 text-left text-xs hover:bg-muted ${active ? "bg-primary/15 font-medium" : ""}`}>
+      {children}
+      {dirty && <span className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" title="Modified" />}
+    </button>
+  );
+}
+
+function Nodes({ repo, nodes, depth }) {
+  const { expanded, files, activeKey, toggle, openFile } = useGitStore();
+  return nodes.map((n) => {
+    const key = keyOf(repo, n.path);
+    if (n.children) {
+      return (
+        <div key={key}>
+          <Row depth={depth} onClick={() => toggle(key)} title={n.path} dirty={changedKeys(files).some((k) => k.startsWith(`${key}/`))}>
+            {expanded[key] ? <ChevronDown className="h-3 w-3 shrink-0 opacity-60" /> : <ChevronRight className="h-3 w-3 shrink-0 opacity-60" />}
+            <Folder className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate">{n.name}</span>
+          </Row>
+          {expanded[key] && <Nodes repo={repo} nodes={n.children} depth={depth + 1} />}
+        </div>
+      );
     }
-  };
-
-  const read = async (id, ref, path) => ({ repo: id, branch: ref, path, ...(await call(`/api/gh/file?${query({ repo: id, ref, path })}`)) });
-  const openFile = (path) => run("Opening…", async () => {
-    await show(await read(repo, branch, path));
-    setOpen(false);
+    return (
+      <Row key={key} depth={depth + 1} active={activeKey === key} dirty={isChanged(files[key])} title={`Open ${n.path}`} onClick={() => openFile(repo, n.path)}>
+        <FileText className="h-3.5 w-3.5 shrink-0 text-blue-500" />
+        <span className="truncate">{n.name}</span>
+      </Row>
+    );
   });
+}
 
-  /* Uploading or renaming another document breaks the link to the repo file. */
-  const linked = opened && fileName === baseName(opened.path);
-  const edited = linked && markdown !== opened.text;
+function Repo({ repo }) {
+  const { expanded, paths, files, toggle } = useGitStore();
+  const list = paths[repo.id];
+  const tree = useMemo(() => buildTree((list || []).filter(isMarkdown)), [list]);
+  const open = expanded[repo.id];
+  return (
+    <div>
+      <Row depth={0} title={repo.id} onClick={() => toggle(repo.id)} dirty={changedKeys(files).some((k) => k.startsWith(`${repo.id}::`))}>
+        {open ? <ChevronDown className="h-3 w-3 shrink-0 opacity-60" /> : <ChevronRight className="h-3 w-3 shrink-0 opacity-60" />}
+        <Github className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        <span className="truncate font-semibold">{repo.id.split("/")[1]}</span>
+        {repo.private && <Lock className="ml-auto h-3 w-3 shrink-0 opacity-40" />}
+      </Row>
+      {open && !list && <p className="py-1 pl-8 text-[11px] text-muted-foreground">Loading files…</p>}
+      {open && list && !tree.length && <p className="py-1 pl-8 text-[11px] text-muted-foreground">No Markdown files</p>}
+      {open && <Nodes repo={repo.id} nodes={tree} depth={0} />}
+    </div>
+  );
+}
 
-  const getLatest = () => run("Getting the latest…", async () => {
-    const latest = await read(opened.repo, opened.branch, opened.path);
-    if (latest.sha === opened.sha) setNote({ text: "You already have the latest version." });
-    else if (!edited) {
-      await show(latest);
-      setNote({ text: "Updated from GitHub." });
-    } else {
-      setNewer(latest);
-      setNote({ bad: true, text: "This file changed on GitHub and you have edits too. Yours are still here." });
-    }
-  });
+function Item({ icon: Icon, label, onClick, rail, active }) {
+  return (
+    <button type="button" onClick={onClick} title={label} aria-label={label}
+      className={`flex shrink-0 items-center rounded-lg transition-colors ${rail ? "h-10 w-10 justify-center" : "h-8 gap-2.5 px-2.5 text-xs"} ${active ? "bg-primary/15 font-medium text-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}>
+      <Icon className={`h-4 w-4 ${active ? "text-primary" : ""}`} />
+      {!rail && <span>{label}</span>}
+    </button>
+  );
+}
 
-  const commit = (path, content, sha, text) => call("/api/gh/commit", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ repo, branch, path, content, sha, message: text, pullRequest }),
-  });
+export function GitHubSidebar({ onNew, onTemplates }) {
+  const { configured, user, repos, collapsed: rail, set, signOut, init } = useGitStore();
+  useEffect(() => { init(); }, []);
+  if (!configured) return null;
+  return (
+    <aside aria-label="Repositories" className={`flex shrink-0 flex-col border-r bg-background ${rail ? "w-[52px] items-center" : "w-56"}`}>
+      <div className="p-2">
+        {rail ? <Item icon={Plus} label="New document" rail onClick={onNew} /> : (
+          <Button variant="secondary" size="sm" className="h-8 w-full gap-2 text-xs" onClick={onNew}>
+            <Plus className="h-3.5 w-3.5" /> New document
+          </Button>
+        )}
+      </div>
+      <nav className={`flex flex-col gap-0.5 ${rail ? "" : "px-2"}`}>
+        <Item icon={FilePen} label="Editor" rail={rail} active />
+        <Item icon={LayoutGrid} label="Templates" rail={rail} onClick={onTemplates} />
+      </nav>
+      {rail ? <div className="flex-1" /> : (
+        <>
+          <div className="flex items-center justify-between pb-1 pl-4 pr-2 pt-4 text-[11px] font-semibold text-muted-foreground">
+            <span>Repositories</span>
+            {user && (
+              <button type="button" title="Choose repositories" aria-label="Choose repositories" onClick={() => set({ dialog: "repos" })} className="rounded-md p-1.5 hover:bg-muted hover:text-foreground">
+                <Settings className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-2">
+            {!user ? (
+              <div className="space-y-2 px-1">
+                <p className="text-[11px] text-muted-foreground">Sign in to open Markdown from your repositories and push it back.</p>
+                <Button size="sm" className="h-8 w-full gap-2 text-xs" onClick={signIn}><Github className="h-3.5 w-3.5" /> Sign in with GitHub</Button>
+              </div>
+            ) : repos.length ? repos.map((r) => <Repo key={r.id} repo={r} />) : (
+              <button type="button" onClick={() => set({ dialog: "repos" })} className="flex w-full items-center gap-2 rounded-md border border-dashed border-border px-3 py-2 text-xs hover:border-primary">
+                <Plus className="h-3.5 w-3.5" /> Choose repositories
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      <div className={`flex flex-col gap-0.5 p-2 ${rail ? "" : "border-t"}`}>
+        {rail && !user && <Item icon={Github} label="Sign in with GitHub" rail onClick={signIn} />}
+        {user && <Item icon={LogOut} label={`Sign out ${user.login}`} rail={rail} onClick={signOut} />}
+        <Item icon={PanelLeft} label={rail ? "Show files" : "Fold to icons"} rail={rail} onClick={() => set({ collapsed: !rail })} />
+      </div>
+    </aside>
+  );
+}
 
-  const save = () => run("Committing…", async () => {
-    const path = target.trim().replace(/^\/+/, "");
-    const same = linked && opened.repo === repo && opened.branch === branch && opened.path === path;
-    if (!same && paths.includes(path) && !window.confirm(`Replace ${path} in ${repo}?`)) return;
-    const sha = same ? opened.sha : paths.includes(path) ? (await read(repo, branch, path)).sha : undefined;
-    const done = await commit(path, markdown, sha, message.trim() || `Update ${path}`);
-    if (!done.pullRequest) {
-      setOpened({ repo, branch, path, sha: done.sha, text: markdown });
-      useDocStore.getState().setFileName(baseName(path));
-      if (!paths.includes(path)) setPaths((all) => [...all, path]);
-    }
-    setNote({ text: done.pullRequest ? "Pull request opened." : "Committed.", url: done.url });
-  });
+/* "repo / file.md  ✓ Saved" in the header; `children` shows for local documents. */
+export function GitHubCrumb({ children }) {
+  const { user, activeKey, files } = useGitStore();
+  if (!user || !files[activeKey]) return children;
+  const { repo, path } = splitKey(activeKey);
+  return (
+    <div className="flex min-w-0 items-center gap-1.5 px-2 text-xs" title={`${repo}/${path}`}>
+      <span className="text-muted-foreground">{repo.split("/")[1]}</span>
+      <span className="text-muted-foreground/50">/</span>
+      <span className="max-w-[160px] truncate font-medium">{path.split("/").pop()}</span>
+      <span role="status" className="flex items-center gap-1 text-muted-foreground" title={isChanged(files[activeKey]) ? "Kept in this browser until you push" : "Nothing to commit"}>
+        <Check className="h-3 w-3" /> {isChanged(files[activeKey]) ? "Draft saved" : "Saved"}
+      </span>
+    </div>
+  );
+}
 
-  const saveTemplate = () => run("Committing the template…", async () => {
-    const s = useDocStore.getState();
-    const current = { name: s.customTemplates[s.templateKey]?.name || s.templateKey, base: s.customTemplates[s.templateKey]?.base, styles: s.styles };
-    const sha = paths.includes(TEMPLATE_FILE) ? (await read(repo, branch, TEMPLATE_FILE)).sha : undefined;
-    if (sha && !window.confirm(`Replace ${TEMPLATE_FILE} in ${repo}?`)) return;
-    const done = await commit(TEMPLATE_FILE, templateToJson(current), sha, "Update the md2docs template");
-    if (!done.pullRequest && !sha) setPaths((all) => [...all, TEMPLATE_FILE]);
-    setNote({ text: done.pullRequest ? "Pull request opened." : "Template committed.", url: done.url });
-  });
+export function CommitButton() {
+  const { user, files, set } = useGitStore();
+  if (!user) return null;
+  const n = changedKeys(files).length;
+  return (
+    <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" aria-label="Commit" onClick={() => set({ dialog: "commit" })}>
+      <GitCommitHorizontal className="h-3.5 w-3.5" /> Commit
+      {n > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-black">{n}</span>}
+    </Button>
+  );
+}
 
-  const signOut = () => run("Signing out…", async () => {
-    await call("/api/auth/logout", { method: "POST" });
-    setAccount({ configured: true, user: null });
-    setRepos([]); setRepo(""); setPaths([]); setOpened(null);
-  });
+function BranchSelect({ repo }) {
+  const setBranch = useGitStore((s) => s.setBranch);
+  const [branches, setBranches] = useState([]);
+  useEffect(() => { setBranches([]); }, [repo.id]);
+  const load = () => !branches.length && fetch(`/api/gh/branches?repo=${encodeURIComponent(repo.id)}`)
+    .then((r) => (r.ok ? r.json() : [])).then(setBranches).catch(() => {});
+  return (
+    <label className="flex items-center gap-1">
+      <GitBranch className="h-3.5 w-3.5" />
+      <select aria-label="Branch" className="max-w-[160px] bg-transparent font-mono outline-none" value={repo.branch}
+        onFocus={load} onPointerDown={load} onChange={(e) => setBranch(repo.id, e.target.value)}>
+        {(branches.includes(repo.branch) ? branches : [repo.branch, ...branches]).map((b) => <option key={b}>{b}</option>)}
+      </select>
+    </label>
+  );
+}
 
-  if (!account?.configured) return null;
-  const files = paths.filter((p) => /\.(md|markdown)$/i.test(p) && p.toLowerCase().includes(filter.toLowerCase()));
+export function GitHubStatusBar() {
+  const { user, repos, files, activeKey, busy, note, sync, discard, set } = useGitStore();
+  if (!user && !note) return null;
+  const repo = repos.find((r) => r.id === splitKey(activeKey).repo) || repos[0];
+  const edited = isChanged(files[activeKey]);
+  return (
+    <div role="region" aria-label="GitHub status" className="flex h-8 shrink-0 items-center gap-3 border-t bg-background px-3 text-xs text-muted-foreground">
+      {user && repo && (
+        <>
+          <BranchSelect repo={repo} />
+          <button type="button" disabled={!!busy} onClick={sync} title="Get the latest from GitHub" className="flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-muted hover:text-foreground">
+            {busy ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : edited ? <GitCommitHorizontal className="h-3.5 w-3.5 text-amber-500" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+            {busy || (edited ? "Not committed" : "Synced")}
+          </button>
+        </>
+      )}
+      {note && (
+        <span role="status" className={`flex min-w-0 items-center gap-2 ${note.bad ? "text-destructive" : ""}`}>
+          <span className="truncate" title={note.text}>{note.text}</span>
+          {note.key && <button type="button" className="shrink-0 underline" onClick={() => window.confirm("Discard your edits and use GitHub's version?") && discard(note.key)}>Discard mine</button>}
+          {note.url && <a className="flex shrink-0 items-center gap-1 underline" href={note.url} target="_blank" rel="noopener">View on GitHub <ExternalLink className="h-3 w-3" /></a>}
+          <button type="button" aria-label="Dismiss" className="shrink-0" onClick={() => set({ note: null })}>×</button>
+        </span>
+      )}
+    </div>
+  );
+}
 
+function RepoPicker() {
+  const { all, repos, chooseRepos, set } = useGitStore();
+  const [picked, setPicked] = useState(() => repos.map((r) => r.id));
+  const [q, setQ] = useState("");
+  const shown = all.filter((r) => r.id.toLowerCase().includes(q.toLowerCase()));
   return (
     <>
-      <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setOpen(true)}>
-        <Github className="h-3.5 w-3.5" /> GitHub
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="flex max-h-[90vh] max-w-lg flex-col gap-3 overflow-y-auto" aria-describedby={undefined}>
-          <DialogTitle>GitHub sync</DialogTitle>
-          {!account.user ? (
-            <>
-              <p className="text-xs text-muted-foreground">
-                Sign in to open Markdown from your repositories and commit it back. GitHub will ask for access to your repositories.
-              </p>
-              <Button className="gap-2" onClick={() => window.location.assign("/api/auth/github/login")}>
-                <Github className="h-4 w-4" /> Sign in with GitHub
-              </Button>
-            </>
-          ) : (
-            <>
-              <div className="flex items-center justify-between text-xs">
-                <span>Signed in as <b>{account.user.login}</b></span>
-                <button className="underline text-muted-foreground" onClick={signOut}>Sign out</button>
-              </div>
-              <select aria-label="Repository" className={select} value={repo} onChange={(e) => chooseRepo(e.target.value)}>
-                <option value="">Choose a repository…</option>
-                {repos.map((r) => <option key={r.id} value={r.id}>{r.id}{r.private ? " (private)" : ""}</option>)}
-              </select>
-              {repo && (
-                <>
-                  <select aria-label="Branch" className={select} value={branch} onChange={(e) => chooseBranch(e.target.value)}>
-                    {(branches.length ? branches : [branch]).map((b) => <option key={b}>{b}</option>)}
-                  </select>
-                  <Input aria-label="Find a file" className="h-8 text-xs" placeholder="Find a Markdown file…" value={filter} onChange={(e) => setFilter(e.target.value)} />
-                  <ul className="max-h-40 overflow-y-auto rounded-md border border-border/50" aria-label="Markdown files">
-                    {files.slice(0, 200).map((p) => (
-                      <li key={p}>
-                        <button className="w-full truncate px-2 py-1 text-left text-xs hover:bg-muted" onClick={() => openFile(p)}>{p}</button>
-                      </li>
-                    ))}
-                    {!files.length && <li className="px-2 py-1 text-xs text-muted-foreground">No Markdown files</li>}
-                  </ul>
-
-                  <div className="space-y-2 border-t border-border/50 pt-3">
-                    {linked && (
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="min-w-0 truncate">Open: <b>{opened.path}</b>{edited ? " (edited)" : ""}</span>
-                        <Button variant="outline" size="sm" className="h-7 shrink-0 gap-1 text-xs" onClick={getLatest}><RefreshCw className="h-3 w-3" /> Get latest</Button>
-                      </div>
-                    )}
-                    {newer && (
-                      <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => window.confirm("Discard your edits and use GitHub's version?") && run("Loading…", () => show(newer))}>
-                        Replace mine with GitHub's version
-                      </Button>
-                    )}
-                    <Input aria-label="File path" className="h-8 text-xs" placeholder="docs/file.md" value={target} onChange={(e) => setTarget(e.target.value)} />
-                    <Input aria-label="Commit message" className="h-8 text-xs" placeholder="Commit message" value={message} onChange={(e) => setMessage(e.target.value)} />
-                    <label className="flex items-center gap-2 text-xs">
-                      <input type="checkbox" checked={pullRequest} onChange={(e) => setPullRequest(e.target.checked)} />
-                      Open a pull request instead of committing to {branch}
-                    </label>
-                    <div className="flex gap-2">
-                      <Button size="sm" className="h-8 text-xs" disabled={!!busy || !/\.(md|markdown)$/i.test(target.trim())} onClick={save}>Commit this document</Button>
-                      <Button variant="outline" size="sm" className="h-8 text-xs" disabled={!!busy} onClick={saveTemplate}>Commit current template</Button>
-                    </div>
-                  </div>
-                </>
-              )}
-            </>
-          )}
-          {busy && <p className="text-xs text-muted-foreground" role="status">{busy}</p>}
-          {note && (
-            <p role="status" className={`text-xs ${note.bad ? "text-destructive" : "text-foreground"}`}>
-              {note.text}{" "}
-              {note.url && <a className="inline-flex items-center gap-1 underline" href={note.url} target="_blank" rel="noopener">View on GitHub <ExternalLink className="h-3 w-3" /></a>}
-            </p>
-          )}
-        </DialogContent>
-      </Dialog>
+      <DialogTitle>Choose repositories</DialogTitle>
+      <p className="text-xs text-muted-foreground">Only the repositories you select appear in the sidebar.</p>
+      <Input autoFocus aria-label="Search repositories" className="h-8 text-xs" placeholder={`Search ${all.length} repositories…`} value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="max-h-72 overflow-y-auto rounded-md border border-border">
+        {!shown.length && <p className="p-3 text-center text-xs text-muted-foreground">No repositories match.</p>}
+        {shown.map((r) => (
+          <label key={r.id} className="flex cursor-pointer items-center gap-2 border-b border-border/50 px-3 py-2 text-xs last:border-0 hover:bg-muted">
+            <input type="checkbox" checked={picked.includes(r.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, r.id] : p.filter((x) => x !== r.id)))} />
+            <span className="min-w-0 flex-1 truncate">{r.id}</span>
+            {r.private && <Lock className="h-3 w-3 opacity-40" />}
+          </label>
+        ))}
+      </div>
+      <div className="flex items-center justify-between">
+        <span className="text-xs text-muted-foreground">{picked.length} selected</span>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => set({ dialog: "" })}>Cancel</Button>
+          <Button size="sm" className="h-8 text-xs" onClick={() => chooseRepos(picked)}>Use selected</Button>
+        </div>
+      </div>
     </>
+  );
+}
+
+function CommitForm() {
+  const { files, repos, activeKey, paths, busy, note, push, discard, set } = useGitStore();
+  const fileName = useDocStore((s) => s.fileName);
+  const changed = changedKeys(files);
+  const local = !files[activeKey];
+  const [message, setMessage] = useState("");
+  const [pullRequest, setPullRequest] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [addRepo, setAddRepo] = useState(repos[0]?.id || "");
+  const [addPath, setAddPath] = useState(`${fileName || "document"}.md`);
+  const [template, setTemplate] = useState(false);
+  const templateRepo = splitKey(activeKey).repo || addRepo;
+  const path = addPath.trim().replace(/^\/+/, "");
+  const taken = adding && paths[addRepo]?.includes(path);
+  const nothing = !changed.length && !(adding && isMarkdown(path) && addRepo && !taken) && !(template && templateRepo);
+  const fallback = changed.length === 1 ? `Update ${splitKey(changed[0]).path}` : "Update documents";
+  return (
+    <>
+      <DialogTitle>Commit &amp; push</DialogTitle>
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <GitBranch className="h-3.5 w-3.5" /> {changed.length} changed {changed.length === 1 ? "file" : "files"}
+      </p>
+      {changed.length > 0 && (
+        <ul aria-label="Changed files" className="max-h-48 overflow-y-auto rounded-md border border-border">
+          {changed.map((k) => {
+            const { repo, path: p } = splitKey(k);
+            return (
+              <li key={k} className="flex items-center gap-2 border-b border-border/50 px-3 py-1.5 text-xs last:border-0">
+                <span className="font-mono font-bold text-amber-500">M</span>
+                <span className="min-w-0 flex-1 truncate"><span className="text-muted-foreground">{repo.split("/")[1]}/</span>{p}</span>
+                <span className="font-mono text-muted-foreground">{files[k].branch}</span>
+                <button type="button" aria-label={`Discard ${p}`} title="Discard: go back to the version on GitHub" className="rounded p-1 text-muted-foreground hover:text-destructive"
+                  onClick={() => window.confirm(`Discard your changes to ${p}?`) && discard(k)}>
+                  <Undo2 className="h-3.5 w-3.5" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {local && repos.length > 0 && (
+        <div className="space-y-2">
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={adding} onChange={(e) => setAdding(e.target.checked)} /> Add the open document to a repository
+          </label>
+          {adding && (
+            <div className="flex gap-2">
+              <select aria-label="Repository" className="h-8 min-w-0 rounded-md border border-input bg-background px-2 text-xs" value={addRepo} onChange={(e) => setAddRepo(e.target.value)}>
+                {repos.map((r) => <option key={r.id}>{r.id}</option>)}
+              </select>
+              <Input aria-label="File path" className="h-8 text-xs" value={addPath} onChange={(e) => setAddPath(e.target.value)} />
+            </div>
+          )}
+          {taken && <p className="text-xs text-destructive">That file already exists. Open it from the sidebar to change it.</p>}
+        </div>
+      )}
+      {templateRepo && (
+        <label className="flex items-center gap-2 text-xs">
+          <input type="checkbox" checked={template} onChange={(e) => setTemplate(e.target.checked)} />
+          Save the current template to {templateRepo.split("/")[1]}/{TEMPLATE_FILE}
+        </label>
+      )}
+      <Input aria-label="Commit message" className="h-8 text-xs" placeholder={fallback} value={message} onChange={(e) => setMessage(e.target.value)} />
+      <label className="flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={pullRequest} onChange={(e) => setPullRequest(e.target.checked)} /> Open a pull request instead
+      </label>
+      {note?.bad && <p role="alert" className="text-xs text-destructive">{note.text}</p>}
+      <div className="flex justify-end gap-2">
+        <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => set({ dialog: "" })}>Cancel</Button>
+        <Button size="sm" className="h-8 text-xs" disabled={!!busy || nothing}
+          onClick={() => push({ message: message.trim() || fallback, pullRequest, add: adding ? { repo: addRepo, path } : null, template: template ? templateRepo : null })}>
+          {busy || (pullRequest ? "Open pull request" : "Push to GitHub")}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+export function GitHubDialogs() {
+  const { user, dialog, set } = useGitStore();
+  return (
+    <Dialog open={!!user && !!dialog} onOpenChange={(open) => !open && set({ dialog: "" })}>
+      <DialogContent className="flex max-h-[90vh] max-w-lg flex-col gap-3 overflow-y-auto" aria-describedby={undefined}>
+        {dialog === "repos" && <RepoPicker />}
+        {dialog === "commit" && <CommitForm />}
+      </DialogContent>
+    </Dialog>
   );
 }
