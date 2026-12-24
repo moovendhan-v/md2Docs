@@ -14,7 +14,8 @@ import PdfDialog from "@/components/PdfDialog";
 import TemplatesDialog from "@/components/TemplatesDialog";
 import TemplateGallery from "@/components/TemplateGallery";
 import CustomizePanel from "@/components/CustomizePanel";
-import GitHubSync from "@/components/GitHubSync";
+import { GitHubSidebar, GitHubCrumb, CommitButton, GitHubStatusBar, GitHubDialogs } from "@/components/GitHubSync";
+import { useGitStore, setOnShow } from "@/store/useGitStore";
 import { combineMarkdown, byPath } from "@/lib/combine";
 import LandingPage from "@/components/LandingPage";
 import MarkdownEditor from "@/components/MarkdownEditor";
@@ -134,6 +135,23 @@ function Editor({ embedded }) {
   const isUndoRedoAction = useRef(false);
   const typingTimer = useRef(null);
 
+  // a repository file starts its own undo history
+  useEffect(() => {
+    setOnShow((text) => {
+      historyRef.current = [text];
+      historyIndexRef.current = 0;
+      setCanUndo(false);
+      setCanRedo(false);
+    });
+  }, []);
+
+  const newDocument = () => {
+    useGitStore.getState().detach();
+    setFileName("document");
+    setMarkdown("");
+    pushHistory("");
+  };
+
   // follow system preference on first load
   useEffect(() => {
     if (window.matchMedia?.("(prefers-color-scheme: dark)").matches) setDark(true);
@@ -219,6 +237,7 @@ function Editor({ embedded }) {
   const loadFile = (file) => {
     if (!file) return;
     if (!/\.(md|markdown|txt)$/i.test(file.name)) return;
+    useGitStore.getState().detach();
     useDocStore.setState({ assetBase: "" });
     setFileName(file.name.replace(/\.(md|markdown|txt)$/i, ""));
     const reader = new FileReader();
@@ -236,6 +255,7 @@ function Editor({ embedded }) {
     if (files.length < 2) return loadFile(files[0]);
     const sources = await Promise.all(files.map(async (f) => ({ path: f.name, text: await f.text() })));
     const text = combineMarkdown(sources.sort(byPath));
+    useGitStore.getState().detach();
     setFileName("combined");
     setMarkdown(text);
     pushHistory(text);
@@ -346,13 +366,15 @@ function Editor({ embedded }) {
           {!isVsCode && (
             <>
               <div className="h-4 w-px bg-border" />
-              <input
-                value={fileName}
-                onChange={(e) => setFileName(e.target.value)}
-                className="h-7 w-36 border-0 bg-transparent px-2 text-xs outline-none focus:ring-0 placeholder:text-muted-foreground"
-                placeholder="document"
-                aria-label="File name"
-              />
+              <GitHubCrumb>
+                <input
+                  value={fileName}
+                  onChange={(e) => setFileName(e.target.value)}
+                  className="h-7 w-36 border-0 bg-transparent px-2 text-xs outline-none focus:ring-0 placeholder:text-muted-foreground"
+                  placeholder="document"
+                  aria-label="File name"
+                />
+              </GitHubCrumb>
             </>
           )}
         </div>
@@ -390,7 +412,7 @@ function Editor({ embedded }) {
               </Button>
               <input ref={fileRef} type="file" multiple accept=".md,.markdown,.txt" className="hidden" onChange={onUpload} />
 
-              <GitHubSync onLoad={(text, name) => { setFileName(name); setMarkdown(text); pushHistory(text); }} />
+              <CommitButton />
 
               <div className="h-5 w-px bg-border mx-1" />
 
@@ -522,6 +544,8 @@ function Editor({ embedded }) {
       {/* ── 3-column workspace ── */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
 
+        {!isVsCode && <GitHubSidebar onNew={newDocument} onTemplates={() => setTemplatesOpen(true)} />}
+
         {/* LEFT SIDEBAR — Editor */}
         <div
           className="flex flex-col border-r bg-background overflow-hidden transition-all duration-300 shrink-0"
@@ -610,6 +634,8 @@ function Editor({ embedded }) {
         </div>
 
       </div>
+
+      {!isVsCode && <><GitHubStatusBar /><GitHubDialogs /></>}
 
       <ShareDialog open={shareOpen} onOpenChange={setShareOpen} baseUrl={shareBase} />
       <PdfDialog open={pdfOpen} onOpenChange={setPdfOpen} />

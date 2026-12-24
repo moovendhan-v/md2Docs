@@ -48,7 +48,7 @@ test("the token stays in a sealed cookie and requests need it", async (t) => {
 test("writes are same-origin only, and repository files can't run as pages", async (t) => {
   const seen = fakeGitHub(t);
   const cookie = await signIn();
-  const body = JSON.stringify({ repo: "a/b", branch: "main", path: "x.md", message: "m", content: "c" });
+  const body = JSON.stringify({ repo: "a/b", branch: "main", message: "m", files: [{ path: "x.md", content: "c" }] });
   const cross = await call("/api/gh/commit", { method: "POST", headers: { cookie, origin: "https://evil.test" }, body });
   assert.equal(cross.status, 403);
 
@@ -62,4 +62,32 @@ test("writes are same-origin only, and repository files can't run as pages", asy
     assert.ok((await call(path, { headers: { cookie } })).status >= 400, path);
   }
   assert.equal(seen.length, before);
+});
+
+test("a push is one commit, and a file changed on GitHub stops all of it", async (t) => {
+  const writes = [];
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    const path = new URL(url).pathname;
+    const reply = (data, status = 200) => new Response(JSON.stringify(data), { status });
+    if (path.endsWith("/access_token")) return reply({ access_token: "gho_token" });
+    if (path === "/user") return reply({ login: "sam", avatar_url: "" });
+    if (init.method) writes.push([init.method, path, JSON.parse(init.body)]);
+    if (path.includes("/git/ref/heads/")) return reply({ object: { sha: "head" } });
+    if (path.includes("/contents/a.md")) return reply({ sha: "old" });
+    if (path.includes("/contents/")) return reply({ message: "Not Found" }, 404);
+    return reply({ sha: "made", tree: { sha: "base" }, html_url: "u" });
+  });
+  const cookie = await signIn();
+  writes.length = 0; // signing in posts too
+  const push = (files) => call("/api/gh/commit", { method: "POST", headers: { cookie, origin: site },
+    body: JSON.stringify({ repo: "a/b", branch: "main", message: "m", files }) });
+
+  const stale = await push([{ path: "new.md", content: "n" }, { path: "a.md", content: "c", sha: "older" }]);
+  assert.equal(stale.status, 409);
+  assert.equal(writes.length, 0);
+
+  const ok = await (await push([{ path: "a.md", content: "hello\n", sha: "old" }, { path: "new.md", content: "n" }])).json();
+  assert.equal(ok.files[0].sha, "ce013625030ba8dba906f756967f9e9ca394464a"); // git hash-object
+  assert.deepEqual(writes.map((w) => w[0]), ["POST", "POST", "PATCH"]);
+  assert.equal(writes[0][2].tree.length, 2);
 });

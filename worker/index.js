@@ -78,6 +78,47 @@ const validPath = (path) => typeof path === "string" && path.length > 0 && path.
 const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
 const contents = (repo, path, ref) => `/repos/${repo}/contents/${encodePath(path)}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`;
 
+/* The id git gives a file with this text. */
+async function blobSha(text) {
+  const body = new TextEncoder().encode(text);
+  const head = new TextEncoder().encode(`blob ${body.length}\0`);
+  const all = new Uint8Array(head.length + body.length);
+  all.set(head);
+  all.set(body, head.length);
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-1", all))].map((n) => n.toString(16).padStart(2, "0")).join("");
+}
+
+/* One commit with every file, or nothing. A file that is no longer the one
+   that was opened (or already exists, for a new one) stops the whole push. */
+async function commit(gh, { repo, branch, message, files, pullRequest }) {
+  const post = (path, body, method = "POST") => gh(path, { method, body: JSON.stringify(body) });
+  const head = (await gh(`/repos/${repo}/git/ref/heads/${encodePath(branch)}`)).object.sha;
+  for (const f of files) {
+    const current = await gh(contents(repo, f.path, head)).then((x) => x.sha, (err) => {
+      if (err.status !== 404) throw err;
+    });
+    if (current !== (f.sha || undefined)) {
+      throw new GitHubError(409, `${f.path} changed on GitHub since you opened it. Nothing was pushed.`);
+    }
+  }
+  const base = await gh(`/repos/${repo}/git/commits/${head}`);
+  const tree = await post(`/repos/${repo}/git/trees`, {
+    base_tree: base.tree.sha,
+    tree: files.map((f) => ({ path: f.path, mode: "100644", type: "blob", content: f.content })),
+  });
+  const made = await post(`/repos/${repo}/git/commits`, { message: message.trim(), tree: tree.sha, parents: [head] });
+  const done = { files: await Promise.all(files.map(async (f) => ({ path: f.path, sha: await blobSha(f.content) }))) };
+  if (!pullRequest) {
+    // not forced: GitHub refuses if the branch moved in the meantime
+    await post(`/repos/${repo}/git/refs/heads/${encodePath(branch)}`, { sha: made.sha }, "PATCH");
+    return { ...done, url: made.html_url };
+  }
+  const topic = `md2docs/${Date.now().toString(36)}`;
+  await post(`/repos/${repo}/git/refs`, { ref: `refs/heads/${topic}`, sha: made.sha });
+  const pr = await post(`/repos/${repo}/pulls`, { title: message.trim().split("\n")[0], head: topic, base: branch });
+  return { ...done, url: pr.html_url, pullRequest: true };
+}
+
 async function api(env, session, url, request) {
   const gh = (path, init) => github(env, session.token, path, init);
   const q = url.searchParams;
@@ -104,23 +145,12 @@ async function api(env, session, url, request) {
 
   if (request.method === "POST" && url.pathname === "/api/gh/commit") {
     const b = await request.json().catch(() => null);
-    if (!b || !validRepo(b.repo) || !validPath(b.path) || !b.branch || !b.message?.trim() || typeof b.content !== "string") {
+    const okFile = (f) => validPath(f?.path) && typeof f.content === "string";
+    if (!b || !validRepo(b.repo) || !b.branch || !b.message?.trim() || !Array.isArray(b.files) ||
+        !b.files.length || b.files.length > 50 || !b.files.every(okFile)) {
       return fail("Invalid commit request");
     }
-    let branch = b.branch;
-    if (b.pullRequest) {
-      const head = await gh(`/repos/${b.repo}/git/ref/heads/${encodePath(b.branch)}`);
-      branch = `md2docs/${Date.now().toString(36)}`;
-      await gh(`/repos/${b.repo}/git/refs`, { method: "POST", body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: head.object.sha }) });
-    }
-    // GitHub refuses the write if the file is no longer the one that was opened
-    const done = await gh(contents(b.repo, b.path), { method: "PUT", body: JSON.stringify({
-      message: b.message.trim(), branch, sha: b.sha || undefined,
-      content: toBase64(new TextEncoder().encode(b.content)),
-    }) });
-    if (!b.pullRequest) return json({ sha: done.content.sha, url: done.commit.html_url });
-    const pr = await gh(`/repos/${b.repo}/pulls`, { method: "POST", body: JSON.stringify({ title: b.message.trim().split("\n")[0], head: branch, base: b.branch }) });
-    return json({ sha: b.sha, url: pr.html_url, pullRequest: true });
+    return json(await commit(gh, b));
   }
 
   if (!validRepo(repo)) return fail("repo is required");
