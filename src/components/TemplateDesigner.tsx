@@ -8,7 +8,7 @@ import { TEMPLATES } from "@/lib/templates";
 import { normalizeStyles } from "@/lib/styles";
 import { getPageGeometry, PAGE } from "@/lib/page";
 import { newElement, elementBody, elementCss, today } from "@/lib/layers";
-import { Type, Image as ImageIcon, Square, Minus, Droplets, Trash2, ArrowUp, ArrowDown, Copy } from "lucide-react";
+import { Type, Image as ImageIcon, Square, Minus, Droplets, Trash2, ArrowUp, ArrowDown, Copy, Layers } from "lucide-react";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
@@ -125,6 +125,22 @@ export default function TemplateDesigner({ open, onOpenChange, template, onSaved
     setSelected(el.id);
   };
 
+  const remove = (id) => {
+    setElements((all) => all.filter((el) => el.id !== id));
+    if (selected === id) setSelected(null);
+  };
+
+  /* One watermark is enough: clicking again selects it. Stacked copies are dropped. */
+  const addWatermark = () => {
+    const [first, ...extra] = elements.filter((el) => el.watermark);
+    if (!first) {
+      add("text", { text: "DRAFT", x: 97, y: 500, w: 600, h: 120, fontSize: 72, bold: true, align: "center", opacity: 0.1, rotate: -35, watermark: true });
+      return;
+    }
+    setElements((all) => all.filter((el) => !extra.includes(el)));
+    setSelected(first.id);
+  };
+
   const addImage = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -176,8 +192,7 @@ export default function TemplateDesigner({ open, onOpenChange, template, onSaved
       place(selected, { x: box.x + delta[0], y: box.y + delta[1], w: box.w, h: box.h });
     } else if ((e.key === "Delete" || e.key === "Backspace") && element) {
       e.preventDefault();
-      setElements((all) => all.filter((el) => el.id !== element.id));
-      setSelected(null);
+      remove(element.id);
     }
   };
 
@@ -232,7 +247,7 @@ export default function TemplateDesigner({ open, onOpenChange, template, onSaved
           </label>
           <Button variant="outline" size="sm" className="h-8 gap-1 text-xs" onClick={() => add("box")}><Square className="h-3.5 w-3.5" /> Border box</Button>
           <Button variant="outline" size="sm" className="h-8 gap-1 text-xs" onClick={() => add("line")}><Minus className="h-3.5 w-3.5" /> Line</Button>
-          <Button variant="outline" size="sm" className="h-8 gap-1 text-xs" onClick={() => add("text", { text: "DRAFT", x: 97, y: 500, w: 600, h: 120, fontSize: 72, bold: true, align: "center", opacity: 0.1, rotate: -35 })}>
+          <Button variant="outline" size="sm" className="h-8 gap-1 text-xs" onClick={addWatermark}>
             <Droplets className="h-3.5 w-3.5" /> Watermark
           </Button>
           <Button size="sm" className="ml-auto h-8 text-xs" onClick={save}>Save template</Button>
@@ -329,9 +344,28 @@ export default function TemplateDesigner({ open, onOpenChange, template, onSaved
                   <Button variant="outline" size="icon" className="h-7 w-7" aria-label="Bring forward" title="Bring forward" onClick={() => reorder(1)}><ArrowUp className="h-3.5 w-3.5" /></Button>
                   <Button variant="outline" size="icon" className="h-7 w-7" aria-label="Send back" title="Send back" onClick={() => reorder(-1)}><ArrowDown className="h-3.5 w-3.5" /></Button>
                   <Button variant="outline" size="icon" className="h-7 w-7" aria-label="Duplicate" title="Duplicate" onClick={() => add(element.type, { ...element, id: undefined, x: element.x + 12, y: element.y + 12 })}><Copy className="h-3.5 w-3.5" /></Button>
-                  <Button variant="outline" size="icon" className="h-7 w-7 text-destructive" aria-label="Delete" title="Delete" onClick={() => { setElements((all) => all.filter((el) => el.id !== element.id)); setSelected(null); }}><Trash2 className="h-3.5 w-3.5" /></Button>
+                  <Button variant="outline" size="icon" className="h-7 w-7 text-destructive" aria-label="Delete" title="Delete" onClick={() => remove(element.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
                 </div>
               </>
+            )}
+
+            {elements.length > 0 && (
+              <div className="mt-2 border-t border-border/50 pt-2">
+                <p className="mb-1 flex items-center gap-1 text-xs font-semibold"><Layers className="h-3.5 w-3.5" /> Layers ({elements.length})</p>
+                <ul aria-label="Layers" className="space-y-0.5">
+                  {/* front-most first, like a drawing program */}
+                  {[...elements].reverse().map((el) => (
+                    <li key={el.id} className={`flex items-center gap-1 rounded-md ${el.id === selected ? "bg-primary/15" : "hover:bg-muted/60"}`}>
+                      <button className="min-w-0 flex-1 truncate px-2 py-1 text-left text-xs" onClick={() => setSelected(el.id)}>
+                        {layerName(el)}
+                      </button>
+                      <button className="shrink-0 p-1 text-muted-foreground hover:text-destructive" aria-label={`Delete ${layerName(el)}`} title="Delete" onClick={() => remove(el.id)}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
           </div>
         </div>
@@ -339,6 +373,11 @@ export default function TemplateDesigner({ open, onOpenChange, template, onSaved
     </Dialog>
   );
 }
+
+const layerName = (el) => {
+  if (el.type === "text") return `${el.watermark ? "Watermark" : "Text"}: ${el.text.slice(0, 24) || "(empty)"}`;
+  return { image: "Image", box: "Border box", line: "Line" }[el.type];
+};
 
 /* "left:4px;top:2px" → React style object */
 const styleObject = (css) =>
