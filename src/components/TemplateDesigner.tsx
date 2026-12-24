@@ -230,7 +230,7 @@ export default function TemplateDesigner({ open, onOpenChange, template, onSaved
   const inset = styles.page.borderInset || 8;
   const handle = (id) => (
     <span data-testid="resize" onPointerDown={(e) => start(e, id, "resize")} onPointerMove={move} onPointerUp={stop}
-      style={{ position: "absolute", right: -7, bottom: -7, width: 14, height: 14, background: "#0ea5e9", border: "2px solid #fff", borderRadius: 3, cursor: "nwse-resize", touchAction: "none" }} />
+      style={{ position: "absolute", right: -7, bottom: -7, width: 14, height: 14, background: "#0ea5e9", border: "2px solid #fff", borderRadius: 3, cursor: "nwse-resize", pointerEvents: "auto", touchAction: "none" }} />
   );
   const box = selected === "content" ? content : element;
 
@@ -270,7 +270,9 @@ export default function TemplateDesigner({ open, onOpenChange, template, onSaved
                 </div>
                 {elements.map((el) => (
                   <div key={el.id} data-testid={`el-${el.type}`} onPointerDown={(e) => start(e, el.id, "move")} onPointerMove={move} onPointerUp={stop}
-                    style={{ ...styleObject(elementCss(el)), cursor: "move", touchAction: "none", userSelect: "none", outline: el.id === selected ? "2px solid #0ea5e9" : "none" }}>
+                    style={{ ...styleObject(elementCss(el)), cursor: "move", touchAction: "none", userSelect: "none", outline: el.id === selected ? "2px solid #0ea5e9" : "none", pointerEvents: hollow(el) ? "none" : "auto" }}>
+                    {/* an empty box is grabbed by its edges, so things inside stay reachable */}
+                    {hollow(el) && EDGES.map((edge, i) => <span key={i} data-testid="edge" style={{ position: "absolute", pointerEvents: "auto", ...edge }} />)}
                     {el.type !== "box" && <div style={{ width: "100%", height: "100%", pointerEvents: "none" }} dangerouslySetInnerHTML={{ __html: elementBody(el, meta) }} />}
                     {el.id === selected && handle(el.id)}
                   </div>
@@ -373,6 +375,15 @@ export default function TemplateDesigner({ open, onOpenChange, template, onSaved
     </Dialog>
   );
 }
+
+const hollow = (el) => el.type === "box" && !el.fill;
+const GRAB = 14;
+const EDGES = [
+  { left: -GRAB / 2, right: -GRAB / 2, top: -GRAB / 2, height: GRAB },
+  { left: -GRAB / 2, right: -GRAB / 2, bottom: -GRAB / 2, height: GRAB },
+  { top: -GRAB / 2, bottom: -GRAB / 2, left: -GRAB / 2, width: GRAB },
+  { top: -GRAB / 2, bottom: -GRAB / 2, right: -GRAB / 2, width: GRAB },
+];
 
 const layerName = (el) => {
   if (el.type === "text") return `${el.watermark ? "Watermark" : "Text"}: ${el.text.slice(0, 24) || "(empty)"}`;
