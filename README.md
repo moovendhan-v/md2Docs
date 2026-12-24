@@ -142,7 +142,8 @@ Opens Markdown from a repository and commits it back. It needs a GitHub OAuth ap
 
 1. GitHub → Settings → Developer settings → OAuth Apps → **New OAuth App**.
    Homepage `https://md2docs.cybertechmind.com`, callback `https://md2docs.cybertechmind.com/api/auth/github/callback`.
-2. On the Cloudflare Worker `md2docs` → Settings → Variables and Secrets, add three **secrets**:
-   `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `SESSION_SECRET` (any long random text).
+2. Put the app's client ID in `wrangler.jsonc` under `vars` (it isn't secret).
+3. On the Cloudflare Worker `md2docx` → Settings → Runtime variables and secrets, add two **secrets**:
+   `GITHUB_CLIENT_SECRET` and `SESSION_SECRET` (any long random text).
 
 Without them the GitHub button stays hidden.
