@@ -1,9 +1,12 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "md2docs",
+  "name": "md2docx",
   "compatibility_date": "2024-09-23",
-  // GitHub sync. Set GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET and SESSION_SECRET
-  // as secrets on the Worker; without them the button stays hidden.
+  // GitHub sync. The client ID is public. Set GITHUB_CLIENT_SECRET and
+  // SESSION_SECRET as secrets on the Worker; without them the button stays hidden.
+  "vars": {
+    "GITHUB_CLIENT_ID": "Ov23liCkcSHAyGCXdKE5"
+  },
   "main": "worker/index.js",
   "assets": {
     "directory": "out",
