@@ -135,3 +135,14 @@ The CLI embeds PNG, JPEG and GIF images. Mermaid diagrams need a browser, so the
 ```bash
 npm test
 ```
+
+## GitHub sync (website)
+
+Opens Markdown from a repository and commits it back. It needs a GitHub OAuth app:
+
+1. GitHub → Settings → Developer settings → OAuth Apps → **New OAuth App**.
+   Homepage `https://md2docs.cybertechmind.com`, callback `https://md2docs.cybertechmind.com/api/auth/github/callback`.
+2. On the Cloudflare Worker `md2docs` → Settings → Variables and Secrets, add three **secrets**:
+   `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `SESSION_SECRET` (any long random text).
+
+Without them the GitHub button stays hidden.

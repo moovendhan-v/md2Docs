@@ -14,6 +14,7 @@ import PdfDialog from "@/components/PdfDialog";
 import TemplatesDialog from "@/components/TemplatesDialog";
 import TemplateGallery from "@/components/TemplateGallery";
 import CustomizePanel from "@/components/CustomizePanel";
+import GitHubSync from "@/components/GitHubSync";
 import { combineMarkdown, byPath } from "@/lib/combine";
 import LandingPage from "@/components/LandingPage";
 import MarkdownEditor from "@/components/MarkdownEditor";
@@ -218,6 +219,7 @@ function Editor({ embedded }) {
   const loadFile = (file) => {
     if (!file) return;
     if (!/\.(md|markdown|txt)$/i.test(file.name)) return;
+    useDocStore.setState({ assetBase: "" });
     setFileName(file.name.replace(/\.(md|markdown|txt)$/i, ""));
     const reader = new FileReader();
     reader.onload = () => {
@@ -387,6 +389,8 @@ function Editor({ embedded }) {
                 <Upload className="h-3.5 w-3.5" /> Upload
               </Button>
               <input ref={fileRef} type="file" multiple accept=".md,.markdown,.txt" className="hidden" onChange={onUpload} />
+
+              <GitHubSync onLoad={(text, name) => { setFileName(name); setMarkdown(text); pushHistory(text); }} />
 
               <div className="h-5 w-px bg-border mx-1" />
 

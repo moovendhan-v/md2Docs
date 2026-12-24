@@ -27,12 +27,13 @@ export interface PageElement {
   borderWidth: number;
   borderStyle: "solid" | "dashed" | "dotted" | "double";
   radius: number;
+  watermark: boolean;
 }
 
 const DEFAULTS: Omit<PageElement, "id" | "type"> = {
   x: 40, y: 40, w: 200, h: 40, pages: "all", opacity: 1, rotate: 0,
   text: "", fontSize: 12, fontFamily: "", color: "#1f2937", bold: false, italic: false, align: "left",
-  src: "", fill: "", borderColor: "#0f3460", borderWidth: 0, borderStyle: "solid", radius: 0,
+  src: "", fill: "", borderColor: "#0f3460", borderWidth: 0, borderStyle: "solid", radius: 0, watermark: false,
 };
 
 const PRESETS: Record<ElementType, Partial<PageElement>> = {
@@ -81,6 +82,8 @@ export function cleanElements(input: unknown): PageElement[] {
       borderWidth: num(raw.borderWidth, base.borderWidth, 0, 60),
       borderStyle: pick(raw.borderStyle, ["solid", "dashed", "dotted", "double"]),
       radius: num(raw.radius, 0, 0, 600),
+      // templates saved by 0.5.0 didn't mark their watermarks
+      watermark: raw.type === "text" && (Boolean(raw.watermark) || (Number(raw.rotate) === -35 && Number(raw.opacity) < 0.5)),
     }];
   });
 }
