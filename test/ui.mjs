@@ -27,6 +27,10 @@ function github(method, route, query, body) {
   if (route === "/user") return { login: "sam", avatar_url: "" };
   if (route === "/user/repos") return [{ full_name: "sam/notes", private: true, default_branch: "main", permissions: { push: true } }];
   if (route.endsWith("/branches")) return [{ name: "main" }];
+  if (route === "/repos/sam/notes/commits") {
+    return [["new1", "Latest wording"], ["old1", "First draft\n\nLonger note"]].map(([sha, message]) => ({ sha, html_url: "", commit: { message, author: { name: "Sam", date: "2026-01-02T00:00:00Z" } } }));
+  }
+  if (query.get("ref") === "old1") return { encoding: "base64", content: Buffer.from("# As it was\n").toString("base64"), sha: "o" };
   if (route.includes("/git/ref/heads/")) return { object: { sha: `c${head}` } };
   if (route.includes("/git/commits/")) return { tree: { sha: `t${head}` } };
   if (method === "GET" && route.includes("/git/trees/")) return { tree: Object.keys(files).map((p) => ({ path: p, type: "blob" })) };
@@ -252,6 +256,25 @@ const tests = {
     await page.getByText("Pushed to GitHub.").waitFor();
     assert.deepEqual(commits, [["docs/a.md"]]);
     assert.match(files["docs/a.md"], /# Draft A/);
+    assert.deepEqual(page.errors, []);
+  },
+
+  "GitHub: an earlier version can be read and restored as a draft": async () => {
+    resetGitHub();
+    const page = await open();
+    await signInAndOpen(page);
+    await page.getByRole("button", { name: "File history" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: /First draft/ }).click();
+    await dialog.getByText("# As it was").waitFor();
+    assert.equal(commits.length, 0);
+    await dialog.getByRole("button", { name: "Restore this version" }).click();
+    await until("the old text", async () => (await editor(page).inputValue()) === "# As it was\n");
+    assert.equal(files["docs/a.md"], "# From repo\n");
+    await page.getByRole("button", { name: "Commit", exact: true }).click();
+    await page.getByRole("button", { name: "Push to GitHub" }).click();
+    await page.getByText("Pushed to GitHub.").waitFor();
+    assert.equal(files["docs/a.md"], "# As it was\n");
     assert.deepEqual(page.errors, []);
   },
 

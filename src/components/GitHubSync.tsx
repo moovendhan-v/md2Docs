@@ -11,7 +11,7 @@ import { useGitStore, keyOf, splitKey, isChanged, changedKeys } from "@/store/us
 import { TEMPLATE_FILE } from "@/lib/templateFile";
 import {
   Github, Plus, Settings, LogOut, LayoutGrid, FilePen, PanelLeft, ChevronRight, ChevronDown, Folder, FileText,
-  Lock, Files, GitBranch, GitCommitHorizontal, CheckCircle2, RefreshCw, Undo2, ExternalLink, Check,
+  Lock, Files, History, GitBranch, GitCommitHorizontal, CheckCircle2, RefreshCw, Undo2, ExternalLink, Check,
 } from "lucide-react";
 
 const isMarkdown = (p) => /\.(md|markdown)$/i.test(p);
@@ -171,7 +171,7 @@ export function GitHubSidebar({ onNew, onTemplates }) {
 
 /* "repo / file.md  ✓ Saved" in the header; `children` shows for local documents. */
 export function GitHubCrumb({ children }) {
-  const { user, activeKey, files } = useGitStore();
+  const { user, activeKey, files, set } = useGitStore();
   if (!user || !files[activeKey]) return children;
   const { repo, path } = splitKey(activeKey);
   return (
@@ -182,6 +182,9 @@ export function GitHubCrumb({ children }) {
       <span role="status" className="flex items-center gap-1 text-muted-foreground" title={isChanged(files[activeKey]) ? "Kept in this browser until you push" : "Nothing to commit"}>
         <Check className="h-3 w-3" /> {isChanged(files[activeKey]) ? "Draft saved" : "Saved"}
       </span>
+      <button type="button" title="File history" aria-label="File history" onClick={() => set({ dialog: "history" })} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+        <History className="h-3.5 w-3.5" />
+      </button>
     </div>
   );
 }
@@ -352,6 +355,74 @@ function CommitForm() {
   );
 }
 
+const getJson = async (route, params) => {
+  const res = await fetch(`${route}?${new URLSearchParams(params)}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "GitHub request failed");
+  return data;
+};
+
+/* The file's earlier commits: read one, then bring it back as a draft. */
+function FileHistory() {
+  const { files, activeKey, restore, set } = useGitStore();
+  const { repo, path } = splitKey(activeKey);
+  const file = files[activeKey];
+  const [list, setList] = useState(null);
+  const [picked, setPicked] = useState(null); // { sha, text }
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!file) return;
+    getJson("/api/gh/history", { repo, ref: file.branch, path }).then(setList).catch((e) => setError(e.message));
+  }, [activeKey]);
+
+  const show = (sha) => {
+    setError("");
+    setPicked({ sha });
+    getJson("/api/gh/file", { repo, ref: sha, path })
+      .then(({ text }) => setPicked((p) => (p?.sha === sha ? { sha, text } : p)))
+      .catch((e) => setError(e.message));
+  };
+
+  const bringBack = () => {
+    if (isChanged(file) && !window.confirm("Replace your uncommitted edits with this version?")) return;
+    restore(picked.text);
+  };
+
+  return (
+    <>
+      <DialogTitle>History of {path.split("/").pop()}</DialogTitle>
+      {!list && !error && <p className="text-xs text-muted-foreground">Loading…</p>}
+      {list && !list.length && <p className="text-xs text-muted-foreground">No commits yet on {file?.branch}.</p>}
+      {list?.length > 0 && (
+        <ul aria-label="Versions" className="max-h-48 shrink-0 overflow-y-auto rounded-md border border-border">
+          {list.map((c) => (
+            <li key={c.sha} className="border-b border-border/50 last:border-0">
+              <button type="button" aria-pressed={picked?.sha === c.sha} onClick={() => show(c.sha)}
+                className={`flex w-full items-baseline gap-2 px-3 py-1.5 text-left text-xs hover:bg-muted ${picked?.sha === c.sha ? "bg-primary/15" : ""}`}>
+                <span className="min-w-0 flex-1 truncate">{c.message}</span>
+                <span className="shrink-0 text-[11px] text-muted-foreground">{c.author} · {c.date && new Date(c.date).toLocaleDateString()}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {picked && (
+        <pre aria-label="Version text" className="max-h-64 min-h-24 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-muted/30 p-3 text-[11px]">
+          {picked.text ?? "Loading…"}
+        </pre>
+      )}
+      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => set({ dialog: "" })}>Close</Button>
+        <Button size="sm" className="h-8 text-xs" disabled={picked?.text === undefined || picked.text === file?.text} onClick={bringBack}>
+          Restore this version
+        </Button>
+      </div>
+    </>
+  );
+}
+
 export function GitHubDialogs() {
   const { user, dialog, set } = useGitStore();
   return (
@@ -359,6 +430,7 @@ export function GitHubDialogs() {
       <DialogContent className="flex max-h-[90vh] max-w-lg flex-col gap-3 overflow-y-auto" aria-describedby={undefined}>
         {dialog === "repos" && <RepoPicker />}
         {dialog === "commit" && <CommitForm />}
+        {dialog === "history" && <FileHistory />}
       </DialogContent>
     </Dialog>
   );

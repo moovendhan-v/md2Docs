@@ -172,6 +172,15 @@ async function api(env, session, url, request) {
     const t = await gh(`/repos/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`);
     return json({ paths: t.tree.filter((n) => n.type === "blob").map((n) => n.path), truncated: t.truncated });
   }
+  if (url.pathname === "/api/gh/history") {
+    const path = q.get("path");
+    if (!validPath(path)) return fail("path is required");
+    const list = await gh(`/repos/${repo}/commits?${new URLSearchParams({ sha: ref, path, per_page: "30" })}`);
+    return json(list.map((c) => ({
+      sha: c.sha, message: c.commit.message.split("\n")[0], url: c.html_url,
+      author: c.commit.author?.name || "", date: c.commit.author?.date || "",
+    })));
+  }
   if (url.pathname === "/api/gh/file") {
     const path = q.get("path");
     if (!validPath(path)) return fail("path is required");
