@@ -7,6 +7,8 @@ import { loadItem, saveItem, removeItem } from "@/lib/storage";
 import { useDocStore } from "@/store/useDocStore";
 import { applyFileTemplate } from "@/store/fileSettings";
 import { pictures, pictureLinks } from "@/lib/pictures";
+import { combineMarkdown, byPath } from "@/lib/combine";
+import { frontMatterEnd } from "@/lib/frontMatter";
 import { removePictures } from "@/store/usePictures";
 import { parseTemplate, templateToJson, TEMPLATE_FILE } from "@/lib/templateFile";
 
@@ -191,6 +193,49 @@ export const useGitStore = create(persist((set, get) => {
       // uncommitted edits win; anything else is read fresh
       if (!isChanged(get().files[key])) await fetchFile(repo, path);
       await show(key);
+    }),
+
+    /* Every Markdown file under a folder ("" = the whole repository) as one new
+       document, ready to preview and export. The files themselves don't change. */
+    openFolder: (repo, folder) => run("Combining…", async () => {
+      if (!get().paths[repo]) await loadTree(repo);
+      const prefix = folder ? `${folder}/` : "";
+      const found = get().paths[repo]
+        .filter((p) => p.startsWith(prefix) && /\.(md|markdown)$/i.test(p))
+        .map((path) => ({ path, name: path.slice(prefix.length) }))
+        .sort(byPath);
+      if (!found.length) return set({ note: { text: "No Markdown files there." } });
+      if (found.length > 60) throw new Error(`That is ${found.length} files. Pick a smaller folder (up to 60).`);
+
+      const branch = get().repos.find((r) => r.id === repo).branch;
+      const sources = [];
+      for (let i = 0; i < found.length; i += 6) {
+        sources.push(...await Promise.all(found.slice(i, i + 6).map(async ({ path, name }) => {
+          const draft = get().files[keyOf(repo, path)];
+          return { path: name, text: isChanged(draft) ? draft.text : (await readFile(repo, branch, path)).text };
+        })));
+      }
+      // the first file's details (title, template…) stand for the whole document
+      const lines = sources[0].text.split(/\r?\n/);
+      const end = frontMatterEnd(lines);
+      let text = (end > 0 ? `${lines.slice(0, end + 1).join("\n")}\n\n` : "") + combineMarkdown(sources);
+      // a picture not pushed yet is only known by its own short link
+      for (const link of pictureLinks(text)) {
+        if (pictures[link]) text = text.replace(new RegExp(`[^\\s()"']*${link.replace(".", "\\.")}`, "g"), link);
+      }
+
+      const parts = folder ? folder.split("/") : [];
+      set({ activeKey: "" });
+      useDocStore.setState({
+        markdown: text,
+        fileName: parts[parts.length - 1] || repo.split("/")[1],
+        assetBase: rawBase(repo, branch, parts),
+        elementOverrides: {},
+      });
+      onShow(text);
+      applyTemplate(await repoTemplate(repo, branch, `${prefix}x.md`, get().paths[repo]));
+      applyFileTemplate(true);
+      set({ note: { text: `Combined ${found.length} ${found.length === 1 ? "file" : "files"}. Export with PDF or Word.` } });
     }),
 
     edit: (text) => {

@@ -173,3 +173,9 @@ templates use them. `template` is a built-in or saved template's name.
 Paste or drop a picture into the web editor. It is kept in your browser and
 linked as `images/pasted-….png`; pushing to GitHub commits it beside the
 document, and share links carry it inside the link.
+
+## One document from a folder
+
+With GitHub connected, the icon beside a folder or repository opens all its
+Markdown files as one document, in name order and each on a new page, ready to
+export. The first file's details apply to the whole document.
