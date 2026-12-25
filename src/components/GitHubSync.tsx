@@ -11,7 +11,7 @@ import { useGitStore, keyOf, splitKey, isChanged, changedKeys } from "@/store/us
 import { TEMPLATE_FILE } from "@/lib/templateFile";
 import {
   Github, Plus, Settings, LogOut, LayoutGrid, FilePen, PanelLeft, ChevronRight, ChevronDown, Folder, FileText,
-  Lock, GitBranch, GitCommitHorizontal, CheckCircle2, RefreshCw, Undo2, ExternalLink, Check,
+  Lock, Files, GitBranch, GitCommitHorizontal, CheckCircle2, RefreshCw, Undo2, ExternalLink, Check,
 } from "lucide-react";
 
 const isMarkdown = (p) => /\.(md|markdown)$/i.test(p);
@@ -45,6 +45,21 @@ function Row({ depth, active, dirty, onClick, title, children }) {
   );
 }
 
+/* A folder or repository row with "open everything here as one document". */
+function CombineRow({ repo, folder, label, children }) {
+  const openFolder = useGitStore((s) => s.openFolder);
+  const title = `Combine all of ${label} into one document`;
+  return (
+    <div className="group flex items-center">
+      <div className="min-w-0 flex-1">{children}</div>
+      <button type="button" title={title} aria-label={title} onClick={() => openFolder(repo, folder)}
+        className="shrink-0 rounded-md p-1.5 text-muted-foreground opacity-0 hover:bg-muted hover:text-foreground focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+        <Files className="h-3 w-3" />
+      </button>
+    </div>
+  );
+}
+
 function Nodes({ repo, nodes, depth }) {
   const { expanded, files, activeKey, toggle, openFile } = useGitStore();
   return nodes.map((n) => {
@@ -52,11 +67,13 @@ function Nodes({ repo, nodes, depth }) {
     if (n.children) {
       return (
         <div key={key}>
-          <Row depth={depth} onClick={() => toggle(key)} title={n.path} dirty={changedKeys(files).some((k) => k.startsWith(`${key}/`))}>
-            {expanded[key] ? <ChevronDown className="h-3 w-3 shrink-0 opacity-60" /> : <ChevronRight className="h-3 w-3 shrink-0 opacity-60" />}
-            <Folder className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            <span className="truncate">{n.name}</span>
-          </Row>
+          <CombineRow repo={repo} folder={n.path} label={n.name}>
+            <Row depth={depth} onClick={() => toggle(key)} title={n.path} dirty={changedKeys(files).some((k) => k.startsWith(`${key}/`))}>
+              {expanded[key] ? <ChevronDown className="h-3 w-3 shrink-0 opacity-60" /> : <ChevronRight className="h-3 w-3 shrink-0 opacity-60" />}
+              <Folder className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate">{n.name}</span>
+            </Row>
+          </CombineRow>
           {expanded[key] && <Nodes repo={repo} nodes={n.children} depth={depth + 1} />}
         </div>
       );
@@ -77,12 +94,14 @@ function Repo({ repo }) {
   const open = expanded[repo.id];
   return (
     <div>
-      <Row depth={0} title={repo.id} onClick={() => toggle(repo.id)} dirty={changedKeys(files).some((k) => k.startsWith(`${repo.id}::`))}>
-        {open ? <ChevronDown className="h-3 w-3 shrink-0 opacity-60" /> : <ChevronRight className="h-3 w-3 shrink-0 opacity-60" />}
-        <Github className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        <span className="truncate font-semibold">{repo.id.split("/")[1]}</span>
-        {repo.private && <Lock className="ml-auto h-3 w-3 shrink-0 opacity-40" />}
-      </Row>
+      <CombineRow repo={repo.id} folder="" label={repo.id.split("/")[1]}>
+        <Row depth={0} title={repo.id} onClick={() => toggle(repo.id)} dirty={changedKeys(files).some((k) => k.startsWith(`${repo.id}::`))}>
+          {open ? <ChevronDown className="h-3 w-3 shrink-0 opacity-60" /> : <ChevronRight className="h-3 w-3 shrink-0 opacity-60" />}
+          <Github className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <span className="truncate font-semibold">{repo.id.split("/")[1]}</span>
+          {repo.private && <Lock className="ml-auto h-3 w-3 shrink-0 opacity-40" />}
+        </Row>
+      </CombineRow>
       {open && !list && <p className="py-1 pl-8 text-[11px] text-muted-foreground">Loading files…</p>}
       {open && list && !tree.length && <p className="py-1 pl-8 text-[11px] text-muted-foreground">No Markdown files</p>}
       {open && <Nodes repo={repo.id} nodes={tree} depth={0} />}

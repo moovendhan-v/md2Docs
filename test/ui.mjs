@@ -104,8 +104,8 @@ async function signInAndOpen(page) {
   await side.getByRole("button", { name: "Sign in with GitHub" }).click();
   await page.getByRole("dialog").getByLabel("sam/notes").check();
   await page.getByRole("button", { name: "Use selected" }).click();
-  await side.getByRole("button", { name: "notes" }).click();
-  await side.getByRole("button", { name: "docs" }).click();
+  await side.getByRole("button", { name: "notes", exact: true }).click();
+  await side.getByRole("button", { name: "docs", exact: true }).click();
   await side.getByRole("button", { name: "a.md" }).click();
   await until("a.md to open", async () => (await editor(page).inputValue()) === "# From repo\n");
   return side;
@@ -233,6 +233,25 @@ const tests = {
     await page.getByText("Pushed to GitHub.").waitFor();
     assert.equal(commits[0].length, 2);
     assert.match(commits[0][1], /^docs\/images\/pasted-[0-9a-f]{12}\.png$/);
+    assert.deepEqual(page.errors, []);
+  },
+
+  "GitHub: a folder opens as one document, drafts and all, without changing files": async () => {
+    resetGitHub();
+    const page = await open();
+    const side = await signInAndOpen(page);
+    await editor(page).fill("---\norganization: Acme Widgets\n---\n\n# Draft A\n");
+    await page.waitForTimeout(400);
+    await side.getByRole("button", { name: "Combine all of docs into one document" }).click();
+    await page.getByText("Combined 2 files.").waitFor();
+    const text = await editor(page).inputValue();
+    assert.match(text, /^---\norganization: Acme Widgets\n---\n\n# Draft A\n\n<!-- pagebreak -->\n\n# Second$/);
+    await editor(page).fill("# Scratch\n");
+    await page.getByRole("button", { name: "Commit", exact: true }).click();
+    await page.getByRole("button", { name: "Push to GitHub" }).click();
+    await page.getByText("Pushed to GitHub.").waitFor();
+    assert.deepEqual(commits, [["docs/a.md"]]);
+    assert.match(files["docs/a.md"], /# Draft A/);
     assert.deepEqual(page.errors, []);
   },
 
