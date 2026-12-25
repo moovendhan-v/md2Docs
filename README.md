@@ -222,3 +222,7 @@ uncommitted edit.
 The PDF, Word and HTML buttons first look for pictures that don't load, links
 to missing headings, footnotes without text, and diagrams or formulas with
 errors. Any found are listed, with the option to export anyway.
+
+## Changes before commit
+
+In the Commit window, click a file's name to see the lines added and removed.
