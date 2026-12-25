@@ -69,7 +69,7 @@ export async function prepareMermaid(html: string) {
       cache.set(code, holder.innerHTML);
     } catch (err: any) {
       const message = String(err?.message || "Mermaid render error").replace(/&/g, "&amp;").replace(/</g, "&lt;");
-      cache.set(code, `<pre style="color:red;font-size:11px;white-space:pre-wrap;">${message}</pre>`);
+      cache.set(code, `<pre class="mermaid-error" style="color:red;font-size:11px;white-space:pre-wrap;">${message}</pre>`);
     }
   }
   return true;
