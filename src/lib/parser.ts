@@ -1,3 +1,4 @@
+import { frontMatterEnd } from "./frontMatter";
 /* Markdown → block tokens with inline runs.
    One parser feeds three renderers: HTML preview, .docx export, PDF export. */
 
@@ -113,10 +114,8 @@ export function parseMarkdown(md: string): MarkdownBlock[] {
   let lastWasEmpty = false;
 
   // YAML front matter is metadata, not document content
-  if (lines[0]?.trim() === "---" && /^[\w-]+\s*:/.test(lines[1] || "")) {
-    const end = lines.findIndex((l, n) => n > 0 && /^(---|\.\.\.)\s*$/.test(l));
-    if (end > 0) i = end + 1;
-  }
+  const frontEnd = frontMatterEnd(lines);
+  if (frontEnd > 0) i = frontEnd + 1;
 
   while (i < lines.length) {
     const line = lines[i];

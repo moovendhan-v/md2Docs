@@ -2,6 +2,7 @@
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, useCallback, memo } from "react";
 import { useDocStore } from "@/store/useDocStore";
 import { useViewStyles } from "@/store/viewStyles";
+import { useDocMeta } from "@/store/fileSettings";
 import { getPageGeometry } from "@/lib/page";
 import { baseStyle } from "@/lib/renderHtml";
 import { fillMermaid, prepareMermaid } from "@/lib/mermaid";
@@ -85,7 +86,7 @@ export default function PagedPreview({ html: source, readOnly = false }) {
   const setPages = useDocStore((s) => s.setPages);
   const canvasLayout = useDocStore((s) => s.canvasLayout);
   const setCanvasLayout = useDocStore((s) => s.setCanvasLayout);
-  const docMeta = useDocStore((s) => s.documentMeta);
+  const docMeta = useDocMeta();
   const customCss = useDocStore((s) => s.customCss);
   const measureRef = useRef(null);
   const [zoom, setZoomValue] = useState(0.5);
@@ -353,7 +354,7 @@ export default function PagedPreview({ html: source, readOnly = false }) {
                   {styles.elements?.length > 0 && !(hasCover && i === 0) && (
                     <div
                       style={{ position: "absolute", inset: 0, zIndex: 1, pointerEvents: "none" }}
-                      dangerouslySetInnerHTML={{ __html: layerHtml(styles.elements, i - (hasCover ? 1 : 0), { title: fileName, date: today() }) }}
+                      dangerouslySetInnerHTML={{ __html: layerHtml(styles.elements, i - (hasCover ? 1 : 0), { title: docMeta.fileTitle || fileName, date: docMeta.fileDate || today() }) }}
                     />
                   )}
 
