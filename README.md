@@ -147,3 +147,23 @@ Opens Markdown from a repository and commits it back. It needs a GitHub OAuth ap
    `GITHUB_CLIENT_SECRET` and `SESSION_SECRET` (any long random text).
 
 Without them the GitHub button stays hidden.
+
+## Document details in the file
+
+Start a Markdown file with these lines (all optional):
+
+```
+---
+title: Quarterly Report
+subtitle: Platform team
+author: Sam Lee
+organization: Acme
+date: 1 March 2027
+version: 1.2
+template: Editorial
+cover: true
+---
+```
+
+Headers, footers, the cover page and `{{title}}` / `{{date}}` in designed
+templates use them. `template` is a built-in or saved template's name.

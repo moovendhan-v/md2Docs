@@ -5,6 +5,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { loadItem, saveItem, removeItem } from "@/lib/storage";
 import { useDocStore } from "@/store/useDocStore";
+import { applyFileTemplate } from "@/store/fileSettings";
 import { parseTemplate, templateToJson, TEMPLATE_FILE } from "@/lib/templateFile";
 
 async function call(url, init) {
@@ -90,6 +91,7 @@ export const useGitStore = create(persist((set, get) => {
     } catch (err) {
       set({ note: { bad: true, text: `${TEMPLATE_FILE} was ignored: ${err.message}` } });
     }
+    applyFileTemplate(true); // a template named in the file beats the folder's
   };
 
   const fetchFile = async (repo, path) => {

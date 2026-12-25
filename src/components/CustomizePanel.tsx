@@ -1,6 +1,7 @@
 //@ts-nocheck
 import { useState } from "react";
 import { useDocStore } from "@/store/useDocStore";
+import { parseFrontMatter } from "@/lib/frontMatter";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -158,6 +159,7 @@ export default function CustomizePanel() {
   const updateTocOption = useDocStore((s) => s.updateTocOption);
   const documentMeta = useDocStore((s) => s.documentMeta);
   const setDocumentMeta = useDocStore((s) => s.setDocumentMeta);
+  const fromFile = useDocStore((s) => Object.keys(parseFrontMatter(s.markdown).meta).join(", "));
   const customCss = useDocStore((s) => s.customCss);
   const setCustomCss = useDocStore((s) => s.setCustomCss);
   const markdown = useDocStore((s) => s.markdown);
@@ -570,6 +572,7 @@ export default function CustomizePanel() {
         {/* ── DOCUMENT METADATA ── */}
         <Section icon={FileText} title="Document Meta & Placeholders">
           <div className="space-y-2 text-xs">
+            {fromFile && <p className="text-[11px] text-muted-foreground">This file sets its own {fromFile}. Change those at the top of the Markdown.</p>}
             <div>
               <Label className="text-[11px] text-muted-foreground">Document Title <code className="text-[10px] bg-muted px-1 rounded">&#123;&#123;title&#125;&#125;</code></Label>
               <input

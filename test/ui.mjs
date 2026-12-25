@@ -150,6 +150,20 @@ const tests = {
     await page.getByText("From before").first().waitFor();
   },
 
+  "the file's own lines set the header, cover and template": async () => {
+    const page = await open();
+    await editor(page).fill("# Plain\n");
+    const chosen = () => page.locator("header").getByRole("combobox").innerText();
+    const usual = await chosen();
+    await editor(page).fill("---\norganization: Acme Widgets\ntitle: Yearly Plan\ntemplate: Editorial\ncover: true\n---\n\n# Body\n");
+    await until("the template to switch", async () => (await chosen()) === "Editorial");
+    await page.getByText("Acme Widgets").first().waitFor();
+    await page.locator(".cover-page").getByText("Yearly Plan").first().waitFor();
+    await editor(page).fill("# Plain\n");
+    await until("the template to return", async () => (await chosen()) === usual);
+    assert.deepEqual(page.errors, []);
+  },
+
   "a save that fails says so": async () => {
     const page = await open();
     await page.evaluate(() => {
