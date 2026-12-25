@@ -210,3 +210,9 @@ jobs:
 
 Each file uses the nearest `md2docs.template.json` in its folder or above; the
 lines at the top of a file can name a different template.
+
+## File history
+
+With a GitHub file open, the clock icon beside its name lists its last 30
+commits on the current branch. Pick one to read it, and restore it as an
+uncommitted edit.

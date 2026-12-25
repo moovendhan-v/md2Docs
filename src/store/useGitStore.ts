@@ -123,7 +123,7 @@ export const useGitStore = create(persist((set, get) => {
     paths: {},
     busy: "",
     note: null,
-    dialog: "", // "repos" | "commit"
+    dialog: "", // "repos" | "commit" | "history"
     collapsed: false,
 
     set,
@@ -237,6 +237,12 @@ export const useGitStore = create(persist((set, get) => {
       applyFileTemplate(true);
       set({ note: { text: `Combined ${found.length} ${found.length === 1 ? "file" : "files"}. Export with PDF or Word.` } });
     }),
+
+    /* An older version becomes an uncommitted edit: nothing changes on GitHub until a push. */
+    restore: (text) => {
+      useDocStore.setState({ markdown: text });
+      set({ dialog: "", note: { text: "Earlier version restored. Commit to keep it, or discard it in the Commit window." } });
+    },
 
     edit: (text) => {
       const { activeKey, files } = get();
