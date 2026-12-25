@@ -697,7 +697,7 @@ export default function LandingPage({ onLaunchEditor }) {
           </div>
 
           <div>
-            <p>© {new Date().getFullYear()} md2docs.cybertechmind.com. Generated with 🖤 for engineers.</p>
+            <p>© {new Date().getFullYear()} md2docs.cybertechmind.com. Built by <a href="https://profile.cybertechmind.com" className="text-slate-400 underline underline-offset-2 hover:text-slate-200 transition-colors">Moovendhan V</a>.</p>
           </div>
 
           <div className="flex items-center gap-4">

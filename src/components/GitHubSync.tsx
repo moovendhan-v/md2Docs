@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import DiagramPicker from "@/components/DiagramPicker";
 import { useDocStore } from "@/store/useDocStore";
-import { useGitStore, keyOf, splitKey, isChanged, changedKeys } from "@/store/useGitStore";
+import { useGitStore, keyOf, splitKey, isChanged, isNew, changedKeys } from "@/store/useGitStore";
 import { TEMPLATE_FILE } from "@/lib/templateFile";
 import { diffLines } from "@/lib/diff";
 import {
@@ -195,9 +195,11 @@ export function GitHubCrumb({ children }) {
       <span role="status" className="flex items-center gap-1 text-muted-foreground" title={isChanged(files[activeKey]) ? "Kept in this browser until you push" : "Nothing to commit"}>
         <Check className="h-3 w-3" /> {isChanged(files[activeKey]) ? "Draft saved" : "Saved"}
       </span>
-      <button type="button" title="File history" aria-label="File history" onClick={() => set({ dialog: "history" })} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
-        <History className="h-3.5 w-3.5" />
-      </button>
+      {!isNew(files[activeKey]) && (
+        <button type="button" title="File history" aria-label="File history" onClick={() => set({ dialog: "history" })} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+          <History className="h-3.5 w-3.5" />
+        </button>
+      )}
     </div>
   );
 }
@@ -325,7 +327,7 @@ function CommitForm() {
   const path = addPath.trim().replace(/^\/+/, "");
   const taken = adding && paths[addRepo]?.includes(path);
   const nothing = !changed.length && !(adding && isMarkdown(path) && addRepo && !taken) && !(template && templateRepo);
-  const fallback = changed.length === 1 ? `Update ${splitKey(changed[0]).path}` : "Update documents";
+  const fallback = changed.length === 1 ? `${isNew(files[changed[0]]) ? "Add" : "Update"} ${splitKey(changed[0]).path}` : "Update documents";
   return (
     <>
       <DialogTitle>Commit &amp; push</DialogTitle>
@@ -339,17 +341,17 @@ function CommitForm() {
             return (
               <li key={k} className="border-b border-border/50 text-xs last:border-0">
                 <div className="flex items-center gap-2 px-3 py-1.5">
-                <span className="font-mono font-bold text-amber-500">M</span>
+                {isNew(files[k]) ? <span title="New" className="font-mono font-bold text-emerald-600">A</span> : <span title="Modified" className="font-mono font-bold text-amber-500">M</span>}
                 <button type="button" aria-expanded={shown === k} title="Show what changed" className="min-w-0 flex-1 truncate text-left hover:underline" onClick={() => setShown(shown === k ? "" : k)}>
                   <span className="text-muted-foreground">{repo.split("/")[1]}/</span>{p}
                 </button>
                 <span className="font-mono text-muted-foreground">{files[k].branch}</span>
-                <button type="button" aria-label={`Discard ${p}`} title="Discard: go back to the version on GitHub" className="rounded p-1 text-muted-foreground hover:text-destructive"
-                  onClick={() => window.confirm(`Discard your changes to ${p}?`) && discard(k)}>
+                <button type="button" aria-label={`Discard ${p}`} title={isNew(files[k]) ? "Delete this new file" : "Discard: go back to the version on GitHub"} className="rounded p-1 text-muted-foreground hover:text-destructive"
+                  onClick={() => window.confirm(isNew(files[k]) ? `Delete ${p}? It is only in this browser.` : `Discard your changes to ${p}?`) && discard(k)}>
                   <Undo2 className="h-3.5 w-3.5" />
                 </button>
                 </div>
-                {shown === k && <Changes before={files[k].orig} after={files[k].text} label={p} />}
+                {shown === k && <Changes before={files[k].orig ?? ""} after={files[k].text} label={p} />}
               </li>
             );
           })}

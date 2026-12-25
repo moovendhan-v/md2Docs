@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileLink } from "../src/lib/fileLink.ts";
+import { freePath, readFileLink, readNewLink } from "../src/lib/fileLink.ts";
 import { archOrigin, archUrl, diagramMarkdown, diagramsIn, workspaceOf } from "../src/lib/md2arch.ts";
 import { parseInline } from "../src/lib/parser.ts";
 import { blocksToHtml } from "../src/lib/renderHtml.ts";
@@ -37,4 +37,12 @@ test("editing a diagram stays within the suite", () => {
   assert.equal(archOrigin({ protocol: "https:", host: "md2docs.cybertechmind.com" }), "https://md2arch.cybertechmind.com");
   const url = new URL(archUrl("https://x.dev", "ada/notes", "main", { workspace: "a b.md", picture: "a b.flow.svg" }));
   assert.deepEqual(Object.fromEntries(url.searchParams), { repo: "ada/notes", file: "a b.md", branch: "main", picture: "a b.flow.svg" });
+});
+
+test("a link can start a document in a repository, with a diagram", () => {
+  assert.deepEqual(readNewLink("?github=1&repo=ada/notes"), { repo: "ada/notes", diagram: undefined });
+  assert.equal(readNewLink("?repo=ada/notes&diagram=docs/a.x.svg").diagram, "docs/a.x.svg");
+  for (const other of ["", "?repo=ada", "?repo=ada/notes&file=a.md", "?repo=ada/notes&diagram=a.md"]) assert.equal(readNewLink(other), null, other);
+  assert.equal(freePath("Check out!", () => false), "docs/check-out.md");
+  assert.equal(freePath("", (p) => ["docs/document.md", "docs/document-2.md"].includes(p)), "docs/document-3.md");
 });

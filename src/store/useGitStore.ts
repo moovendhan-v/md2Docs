@@ -9,7 +9,8 @@ import { applyFileTemplate } from "@/store/fileSettings";
 import { pictures, pictureLinks } from "@/lib/pictures";
 import { combineMarkdown, byPath } from "@/lib/combine";
 import { frontMatterEnd } from "@/lib/frontMatter";
-import { readFileLink } from "@/lib/fileLink";
+import { freePath, readFileLink, readNewLink } from "@/lib/fileLink";
+import { diagramMarkdown, diagramsIn } from "@/lib/md2arch";
 import { removePictures } from "@/store/usePictures";
 import { parseTemplate, templateToJson, TEMPLATE_FILE } from "@/lib/templateFile";
 
@@ -26,6 +27,8 @@ export const splitKey = (key = "") => {
   const [repo, ...rest] = key.split("::");
   return { repo, path: rest.join("::") };
 };
+/* A file that is only in this browser yet has no version to compare with. */
+export const isNew = (f) => Boolean(f) && f.orig === null;
 export const isChanged = (f) => Boolean(f) && f.text !== f.orig;
 export const changedKeys = (files) => Object.keys(files).filter((k) => isChanged(files[k]));
 const baseName = (path) => path.split("/").pop().replace(/\.(md|markdown)$/i, "");
@@ -110,18 +113,52 @@ export const useGitStore = create(persist((set, get) => {
   const loadTree = async (id) => {
     const branch = get().repos.find((r) => r.id === id).branch;
     const tree = await call(`/api/gh/tree?${query({ repo: id, ref: branch })}`);
-    set({ paths: { ...get().paths, [id]: tree.paths } });
+    const added = Object.keys(get().files).filter((k) => isNew(get().files[k]) && splitKey(k).repo === id).map((k) => splitKey(k).path);
+    set({ paths: { ...get().paths, [id]: [...new Set([...tree.paths, ...added])] } });
     if (tree.truncated) set({ note: { text: `${id} is very large, so some files aren't listed.` } });
+  };
+
+  /* Shows a repository in the sidebar, chosen before or not. Returns its id. */
+  const enter = async (name) => {
+    const repo = get().all.find((r) => r.id.toLowerCase() === name.toLowerCase())?.id;
+    if (!repo) throw new Error(`your GitHub account has no access to ${name}`);
+    if (!get().repos.some((r) => r.id === repo)) get().chooseRepos([...get().repos.map((r) => r.id), repo]);
+    await loadTree(repo);
+    return repo;
+  };
+  const reveal = (repo, path) => {
+    const folders = folderOf(path).map((_, i, all) => keyOf(repo, all.slice(0, i + 1).join("/")));
+    set({ expanded: { ...get().expanded, ...Object.fromEntries([repo, ...folders].map((k) => [k, true])) } });
+  };
+
+  /* A file that only this browser has until it is committed. Returns its key. */
+  const addFile = (repo, name, write) => {
+    const list = get().paths[repo] || [];
+    const path = freePath(name, (p) => list.includes(p) || Boolean(get().files[keyOf(repo, p)]));
+    const branch = get().repos.find((r) => r.id === repo).branch;
+    const key = keyOf(repo, path);
+    set({ files: { ...get().files, [key]: { text: write(path), orig: null, branch } }, paths: { ...get().paths, [repo]: [...list, path] } });
+    reveal(repo, path);
+    return key;
+  };
+
+  /* Starts the document a link asks for. Returns its key. */
+  const startLink = async (link) => {
+    const repo = await enter(link.repo);
+    if (link.diagram) {
+      const diagram = diagramsIn(get().paths[repo]).find((d) => d.picture === link.diagram);
+      if (!diagram) throw new Error(`${link.diagram} is not in ${repo}`);
+      return addFile(repo, diagram.name, (path) => `# ${diagram.name}\n\n${diagramMarkdown(path, diagram)}\n`);
+    }
+    // one that was started before and is still empty will do
+    const blank = Object.keys(get().files).find((k) => splitKey(k).repo === repo && isNew(get().files[k]) && !get().files[k].text.trim());
+    return blank || addFile(repo, "document", () => "");
   };
 
   /* Loads the file a link asks for, with its place in the sidebar. Returns its key. */
   const openLink = async (link) => {
-    const repo = get().all.find((r) => r.id.toLowerCase() === link.repo.toLowerCase())?.id;
-    if (!repo) throw new Error(`your GitHub account has no access to ${link.repo}`);
-    if (!get().repos.some((r) => r.id === repo)) get().chooseRepos([...get().repos.map((r) => r.id), repo]);
-    const folders = folderOf(link.path).map((_, i, all) => keyOf(repo, all.slice(0, i + 1).join("/")));
-    set({ expanded: { ...get().expanded, ...Object.fromEntries([repo, ...folders].map((k) => [k, true])) } });
-    await loadTree(repo);
+    const repo = await enter(link.repo);
+    reveal(repo, link.path);
     const key = keyOf(repo, link.path);
     if (!isChanged(get().files[key])) await fetchFile(repo, link.path);
     return key;
@@ -153,6 +190,7 @@ export const useGitStore = create(persist((set, get) => {
       const error = url.searchParams.get("auth_error");
       const signedIn = url.searchParams.has("github");
       const link = readFileLink(url.search);
+      const fresh = readNewLink(url.search);
       if (error || signedIn) {
         url.searchParams.delete("github");
         url.searchParams.delete("auth_error");
@@ -160,12 +198,11 @@ export const useGitStore = create(persist((set, get) => {
         if (error) set({ note: { bad: true, text: error } });
       }
       if (!me.user) {
-        if (link) set({ note: { text: `Sign in with GitHub to open ${link.path}.` } });
+        if (link || fresh) set({ note: { text: `Sign in with GitHub to open ${link?.path || fresh.repo}.` } });
         return;
       }
-      if (link) {
-        url.searchParams.delete("repo");
-        url.searchParams.delete("file");
+      if (link || fresh) {
+        for (const p of ["repo", "file", "diagram"]) url.searchParams.delete(p);
         window.history.replaceState(null, "", url);
       }
       // another account on this browser never sees the previous one's files
@@ -175,6 +212,7 @@ export const useGitStore = create(persist((set, get) => {
         await Promise.all(get().repos.filter((r) => get().expanded[r.id]).map((r) => loadTree(r.id)));
         let key = get().activeKey;
         if (link) key = await openLink(link).catch((err) => { fail(new Error(`Could not open ${link.path}: ${err.message}`)); return key; });
+        if (fresh) key = await startLink(fresh).catch((err) => { fail(new Error(`Could not start a document in ${fresh.repo}: ${err.message}`)); return key; });
         if (get().files[key]) {
           const { repo } = splitKey(key);
           if (!get().paths[repo]) await loadTree(repo);
@@ -197,6 +235,25 @@ export const useGitStore = create(persist((set, get) => {
       set({ repos: chosen, dialog: "" });
       if (!ids.includes(splitKey(get().activeKey).repo)) get().detach();
     },
+
+    /* The document in the editor, not in any repository yet, becomes a new file of one. */
+    place: (id) => run("Loading files…", async () => {
+      const { markdown, fileName } = useDocStore.getState();
+      const repo = await enter(id);
+      const key = addFile(repo, fileName || "document", () => markdown);
+      const { path } = splitKey(key);
+      set({ activeKey: key });
+      useDocStore.setState({ fileName: baseName(path), assetBase: rawBase(repo, get().files[key].branch, folderOf(path)) });
+      return path;
+    }),
+
+    /* The files of a repository that need not be among the chosen ones. */
+    listFiles: (id) => run("Loading files…", async () => {
+      if (get().repos.some((r) => r.id === id)) return loadTree(id);
+      const { branch } = get().all.find((r) => r.id === id);
+      const tree = await call(`/api/gh/tree?${query({ repo: id, ref: branch })}`);
+      set({ paths: { ...get().paths, [id]: tree.paths } });
+    }),
 
     refreshFiles: (id) => run("Loading files…", () => loadTree(id)),
 
@@ -300,9 +357,12 @@ export const useGitStore = create(persist((set, get) => {
       const file = get().files[key];
       if (!file) return set({ note: { text: "Synced with GitHub." } });
       const { repo, path } = splitKey(key);
-      const latest = await readFile(repo, file.branch, path);
+      const latest = await readFile(repo, file.branch, path).catch((err) => {
+        if (!isNew(file) || err.status !== 404) throw err;
+      });
+      if (!latest) return set({ note: { text: "Synced with GitHub." } });
       if (latest.sha === file.sha) return set({ note: { text: "Synced with GitHub." } });
-      if (isChanged(file)) {
+      if (isChanged(file) && latest.text !== file.text) {
         return set({ note: { bad: true, key, text: `${path} changed on GitHub too. Your edits are still here; discard them to take GitHub's version.` } });
       }
       await fetchFile(repo, path);
@@ -314,8 +374,16 @@ export const useGitStore = create(persist((set, get) => {
       const { repo, path } = splitKey(key);
       const files = { ...get().files };
       delete files[key];
+      const wasNew = isNew(get().files[key]);
       set({ files });
+      if (wasNew) await loadTree(repo);
       if (get().activeKey !== key) return;
+      if (wasNew && !get().paths[repo].includes(path)) {
+        get().detach();
+        useDocStore.setState({ markdown: "", fileName: "document" });
+        onShow("");
+        return;
+      }
       if (!get().paths[repo]) await loadTree(repo);
       await fetchFile(repo, path);
       await show(key);
