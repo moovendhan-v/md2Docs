@@ -167,3 +167,9 @@ cover: true
 
 Headers, footers, the cover page and `{{title}}` / `{{date}}` in designed
 templates use them. `template` is a built-in or saved template's name.
+
+## Pictures
+
+Paste or drop a picture into the web editor. It is kept in your browser and
+linked as `images/pasted-….png`; pushing to GitHub commits it beside the
+document, and share links carry it inside the link.

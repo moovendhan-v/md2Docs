@@ -51,7 +51,7 @@ function highlightMarkdown(text) {
 
 import SlashMenu, { SlashItem } from "./SlashMenu";
 
-export default function MarkdownEditor({ value, onChange, onKeyDown, placeholder, id }) {
+export default function MarkdownEditor({ value, onChange, onKeyDown, onPaste, placeholder, id }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const highlightRef = useRef<HTMLPreElement>(null);
 
@@ -155,6 +155,7 @@ export default function MarkdownEditor({ value, onChange, onKeyDown, placeholder
         ref={textareaRef}
         value={value}
         onChange={handleEditorChange}
+        onPaste={onPaste}
         onKeyDown={(e) => {
           if (slashOpen && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === "Escape")) {
             // Handled by SlashMenu event listener

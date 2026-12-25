@@ -3,6 +3,7 @@
    Each block gets a data-eid="<index>" attribute so the ElementInspector can
    write per-element inline-style overrides that only affect that one block. */
 import katex from "katex";
+import { pictures } from "./pictures";
 import { codeFontSize } from "./parser";
 import DOMPurify from "dompurify";
 
@@ -18,6 +19,7 @@ const safeUrl = (u = "") => (/^(javascript|vbscript|data:text)/i.test(u.replace(
 
 /* Relative image paths resolve against the source file's folder (VS Code). */
 export function resolveSrc(src = "", base = "") {
+  if (Object.hasOwn(pictures, src)) return pictures[src];
   if (!base || /^([a-z][a-z0-9+.-]*:|\/\/|#)/i.test(src)) return safeUrl(src);
   try { return new URL(src.replace(/^\//, ""), base).href; } catch { return src; }
 }

@@ -6,6 +6,8 @@ import { persist, createJSONStorage } from "zustand/middleware";
 import { loadItem, saveItem, removeItem } from "@/lib/storage";
 import { useDocStore } from "@/store/useDocStore";
 import { applyFileTemplate } from "@/store/fileSettings";
+import { pictures, pictureLinks } from "@/lib/pictures";
+import { removePictures } from "@/store/usePictures";
 import { parseTemplate, templateToJson, TEMPLATE_FILE } from "@/lib/templateFile";
 
 async function call(url, init) {
@@ -159,6 +161,7 @@ export const useGitStore = create(persist((set, get) => {
     signOut: () => run("Signing out…", async () => {
       await call("/api/auth/logout", { method: "POST" });
       get().detach();
+      await removePictures(Object.values(get().files).flatMap((f) => pictureLinks(f.text)));
       set({ ...empty, user: null, all: [], paths: {} });
     }),
 
@@ -263,6 +266,19 @@ export const useGitStore = create(persist((set, get) => {
           content: templateToJson({ name: custom?.name || s.templateKey, base: custom?.base, styles: s.styles }) });
       }
 
+      // pictures pasted into these files go along, beside each file
+      for (const list of Object.values(groups)) {
+        const added = new Map();
+        for (const { path, content } of list) {
+          for (const link of pictureLinks(content)) {
+            if (!pictures[link]) continue;
+            const file = [...folderOf(path), link].join("/");
+            added.set(file, { path: file, content: pictures[link].split(",")[1], base64: true });
+          }
+        }
+        list.push(...added.values());
+      }
+
       let url;
       for (const [repo, list] of Object.entries(groups)) {
         const branch = branchOf(repo);
@@ -275,7 +291,8 @@ export const useGitStore = create(persist((set, get) => {
         if (done.pullRequest) continue; // not on this branch yet, so still "changed"
         const files = { ...get().files };
         for (const { path, sha } of done.files) {
-          const sent = list.find((f) => f.path === path).content;
+          const { content: sent, base64 } = list.find((f) => f.path === path);
+          if (base64) continue;
           const key = keyOf(repo, path);
           if (path !== TEMPLATE_FILE) files[key] = { ...(files[key] || { text: sent, branch }), orig: sent, sha };
         }
