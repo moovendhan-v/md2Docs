@@ -14,7 +14,7 @@ const INLINE_RE = new RegExp(
     String.raw`\$(?<math>[^\s$](?:[^$\n]*?[^\s$])?)\$(?!\d)`,
     String.raw`\[\^(?<fn>[\w-]+)\]`,
     String.raw`\[!\[(?<lalt>[^\]]*)\]\((?<lsrc>${URL_PART})${TITLE}\)\]\((?<lhref>${URL_PART})${TITLE}\)`,
-    String.raw`!\[(?<alt>[^\]]*)\]\((?<src>${URL_PART})${TITLE}\)`,
+    String.raw`!\[(?<alt>[^\]]*)\]\((?<src>${URL_PART})(?:\s+"(?<title>[^"]*)")?\)`,
     String.raw`\[(?<label>(?:[^\[\]]|\[[^\]]*\])+)\]\((?<href>${URL_PART})${TITLE}\)`,
     String.raw`<(?<auto>(?:https?:\/\/|mailto:)[^\s>]+)>`,
     String.raw`(?<br><br\s*\/?>)`,
@@ -56,7 +56,7 @@ export function parseInline(text: string, flags: any = {}): MarkdownRun[] {
     } else if (g.math !== undefined) runs.push({ t: "math", math: g.math, text: g.math, ...flags });
     else if (g.fn !== undefined) runs.push({ t: "footnote-ref", footnoteId: g.fn, text: `[${g.fn}]`, ...flags });
     else if (g.lsrc !== undefined) runs.push({ t: "linked-image", text: g.lalt, src: g.lsrc, href: g.lhref, ...flags });
-    else if (g.src !== undefined) runs.push({ t: "image", text: g.alt, src: g.src, ...flags });
+    else if (g.src !== undefined) runs.push({ t: "image", text: g.alt, src: g.src, ...(g.title === "md2arch" ? { diagram: true } : {}), ...flags });
     else if (g.href !== undefined) link(g.label, g.href);
     else if (g.auto !== undefined) runs.push({ t: "link", text: g.auto.replace(/^mailto:/, ""), href: g.auto, ...flags });
     else if (g.url !== undefined) runs.push({ t: "link", text: g.url, href: g.url, ...flags });

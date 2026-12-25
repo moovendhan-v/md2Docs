@@ -181,7 +181,7 @@ export async function exportDocx(blocks: any[], st: any, fileName = "document", 
           break;
         }
         case "image":
-          out.push(await imageRun(r.src, r.text));
+          out.push(await imageRun(r.src, r.text, r.diagram ? { maxH: 480 } : {}));
           break;
         case "linked-image": {
           const img = await imageRun(r.src, r.text, { height: 28, maxH: 28 });
@@ -453,7 +453,7 @@ export async function exportDocx(blocks: any[], st: any, fileName = "document", 
         for (const r of b.inline) {
           if (r.t !== "image") { text.push(r); continue; }
           if (text.length) await flush();
-          para({ alignment: AlignmentType.CENTER, spacing: { before: tw(12), after: tw(12) }, children: [await imageRun(r.src, r.text)] });
+          para({ alignment: AlignmentType.CENTER, spacing: { before: tw(12), after: tw(12) }, children: [await imageRun(r.src, r.text, r.diagram ? { maxH: 480 } : {})] });
         }
         if (text.length || !b.inline.length) await flush();
         break;

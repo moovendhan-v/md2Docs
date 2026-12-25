@@ -1,6 +1,8 @@
 //@ts-nocheck
 import { useMemo } from "react";
 import { useDocStore } from "@/store/useDocStore";
+import { useGitStore } from "@/store/useGitStore";
+import { archOrigin, archUrl, workspaceOf } from "@/lib/md2arch";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Slider } from "@/components/ui/slider";
@@ -13,7 +15,7 @@ import {
 } from "@/components/ui/sheet";
 import {
   Type, Heading2, FileText, Table2, Code2, Quote, Link2,
-  Image as ImageIcon, List, MousePointer2, RotateCcw,
+  Image as ImageIcon, List, MousePointer2, RotateCcw, Network,
 } from "lucide-react";
 import { FONT_OPTIONS } from "@/components/CustomizePanel";
 
@@ -300,7 +302,22 @@ function TocInfo() {
 
 // ── main inspector component ──────────────────────────────────────────────────
 
-export default function ElementInspector({ open, onOpenChange, elementType, eid }) {
+/* The md2arch workspace of a picture in the open file's repository. */
+function useDiagramOf(image) {
+  const paths = useGitStore((s) => s.paths);
+  return useMemo(() => {
+    const raw = image.split("/api/gh/raw/")[1];
+    if (!raw) return null;
+    const [owner, name, branch, ...rest] = raw.split("/").map(decodeURIComponent);
+    const repo = `${owner}/${name}`;
+    const picture = rest.join("/");
+    const workspace = workspaceOf(picture, paths[repo] || []);
+    return workspace ? { url: archUrl(archOrigin(window.location), repo, branch, { workspace, picture }) } : null;
+  }, [image, paths]);
+}
+
+export default function ElementInspector({ open, onOpenChange, elementType, eid, image = "" }) {
+  const diagram = useDiagramOf(image);
   const styles = useDocStore((s) => s.styles);
   const elementOverrides = useDocStore((s) => s.elementOverrides);
   const setElementOverride = useDocStore((s) => s.setElementOverride);
@@ -406,6 +423,12 @@ export default function ElementInspector({ open, onOpenChange, elementType, eid 
             </div>
           )}
         </SheetHeader>
+
+        {diagram && (
+          <a href={diagram.url} target="_blank" rel="noopener" className="mx-4 mt-3 flex h-9 items-center justify-center gap-2 rounded-md bg-primary text-xs font-medium text-primary-foreground hover:bg-primary/90">
+            <Network className="h-3.5 w-3.5" /> Edit in md2arch
+          </a>
+        )}
 
         {/* Controls */}
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-0.5">

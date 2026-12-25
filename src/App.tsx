@@ -18,7 +18,7 @@ import { findProblems } from "@/lib/checks";
 import TemplatesDialog from "@/components/TemplatesDialog";
 import TemplateGallery from "@/components/TemplateGallery";
 import CustomizePanel from "@/components/CustomizePanel";
-import { GitHubSidebar, GitHubCrumb, CommitButton, GitHubStatusBar, GitHubDialogs } from "@/components/GitHubSync";
+import { GitHubSidebar, GitHubCrumb, CommitButton, GitHubStatusBar, GitHubDialogs, DiagramButton } from "@/components/GitHubSync";
 import { useGitStore, setOnShow } from "@/store/useGitStore";
 import { combineMarkdown, byPath } from "@/lib/combine";
 import LandingPage from "@/components/LandingPage";
@@ -42,6 +42,7 @@ import SaveErrorBar from "@/components/SaveErrorBar";
 import ShareDialog from "@/components/ShareDialog";
 import SharedView from "@/components/SharedView";
 import { readShareToken } from "@/lib/share";
+import { frontMatterEnd } from "@/lib/frontMatter";
 
 /* The editor lives at /app; /dashboard is its old address and still works. */
 const isEditorPath = () => /^\/(app|dashboard)\/?$/.test(window.location.pathname);
@@ -293,21 +294,31 @@ function Editor({ embedded }) {
   const onDragEnter = (e) => { e.preventDefault(); dragDepth.current++; setDragging(true); };
   const onDragLeave = (e) => { e.preventDefault(); if (--dragDepth.current <= 0) { dragDepth.current = 0; setDragging(false); } };
   const onDragOver = (e) => e.preventDefault();
+  /* Lines that stand on their own, where the cursor is. Never inside the file's settings. */
+  const insertBlocks = (made) => {
+    const textarea = document.getElementById("md-textarea");
+    if (!textarea) return;
+    const { value } = textarea;
+    const lines = value.split("\n");
+    const settings = lines.slice(0, frontMatterEnd(lines) + 1).join("\n").length;
+    const start = Math.max(settings, textarea.selectionStart);
+    const end = Math.max(settings, textarea.selectionEnd);
+    const before = value.slice(0, start);
+    const after = value.slice(end);
+    const lead = !before || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+    const added = `${lead}${made.join("\n\n")}\n${after && !after.startsWith("\n") ? "\n" : ""}`;
+    const text = before + added + after;
+    setMarkdown(text);
+    pushHistory(text);
+    setTimeout(() => { textarea.focus(); textarea.setSelectionRange(start + added.length, start + added.length); }, 50);
+  };
+
   /* Pasted or dropped pictures go where the cursor is, each on its own line. */
   const insertPictures = async (files) => {
     try {
       const made = [];
       for (const file of files) made.push(await addPicture(file));
-      const textarea = document.getElementById("md-textarea");
-      if (!textarea) return;
-      const { value, selectionStart: start, selectionEnd: end } = textarea;
-      const before = value.slice(0, start);
-      const lead = !before || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
-      const added = `${lead}${made.join("\n\n")}\n`;
-      const text = before + added + value.slice(end);
-      setMarkdown(text);
-      pushHistory(text);
-      setTimeout(() => { textarea.focus(); textarea.setSelectionRange(start + added.length, start + added.length); }, 50);
+      insertBlocks(made);
     } catch (err) {
       alert(err.message);
     }
@@ -644,6 +655,7 @@ function Editor({ embedded }) {
             <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80" onClick={() => insertMarkdown("callout")} title="Callout box"><MessageSquare className="h-3.5 w-3.5 text-blue-500" /></Button>
             <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80" onClick={() => insertMarkdown("math")} title="LaTeX Math Formula"><Sigma className="h-3.5 w-3.5 text-purple-600" /></Button>
             <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80" onClick={() => insertMarkdown("mermaid")} title="Mermaid Diagram"><GitBranch className="h-3.5 w-3.5 text-cyan-600" /></Button>
+            {!isVsCode && <DiagramButton />}
             <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80" onClick={() => insertMarkdown("quote")} title="Blockquote"><Quote className="h-3.5 w-3.5" /></Button>
             <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80 text-primary" onClick={() => insertMarkdown("hr")} title="Page break"><Split className="h-3.5 w-3.5" /></Button>
           </div>
@@ -702,7 +714,7 @@ function Editor({ embedded }) {
 
       </div>
 
-      {!isVsCode && <><GitHubStatusBar /><GitHubDialogs /></>}
+      {!isVsCode && <><GitHubStatusBar /><GitHubDialogs onInsert={(line) => insertBlocks([line])} /></>}
 
       <SaveErrorBar />
       <ExportCheck problems={check?.problems} onClose={() => setCheck(null)} onExport={() => { setCheck(null); exportNow(check.format); }} />

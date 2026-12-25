@@ -3,6 +3,7 @@ export interface MarkdownRun {
   text?: string;
   href?: string;
   src?: string;
+  diagram?: boolean; // made in md2arch: shown larger than a picture
   bold?: boolean;
   italic?: boolean;
   strike?: boolean;

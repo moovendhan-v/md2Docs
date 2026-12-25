@@ -6,13 +6,14 @@ import { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import DiagramPicker from "@/components/DiagramPicker";
 import { useDocStore } from "@/store/useDocStore";
 import { useGitStore, keyOf, splitKey, isChanged, changedKeys } from "@/store/useGitStore";
 import { TEMPLATE_FILE } from "@/lib/templateFile";
 import { diffLines } from "@/lib/diff";
 import {
   Github, Plus, Settings, LogOut, LayoutGrid, FilePen, PanelLeft, ChevronRight, ChevronDown, Folder, FileText,
-  Lock, Files, History, GitBranch, GitCommitHorizontal, CheckCircle2, RefreshCw, Undo2, ExternalLink, Check,
+  Lock, Files, History, GitBranch, GitCommitHorizontal, CheckCircle2, RefreshCw, Undo2, ExternalLink, Check, Network,
 } from "lucide-react";
 
 const isMarkdown = (p) => /\.(md|markdown)$/i.test(p);
@@ -167,6 +168,17 @@ export function GitHubSidebar({ onNew, onTemplates }) {
         <Item icon={PanelLeft} label={rail ? "Show files" : "Fold to icons"} rail={rail} onClick={() => set({ collapsed: !rail })} />
       </div>
     </aside>
+  );
+}
+
+/* In the editor's toolbar: a diagram made in md2arch. */
+export function DiagramButton() {
+  const { user, set } = useGitStore();
+  if (!user) return null;
+  return (
+    <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80" onClick={() => set({ dialog: "diagram" })} title="Diagram from md2arch" aria-label="Diagram from md2arch">
+      <Network className="h-3.5 w-3.5 text-violet-500" />
+    </Button>
   );
 }
 
@@ -449,7 +461,7 @@ function FileHistory() {
   );
 }
 
-export function GitHubDialogs() {
+export function GitHubDialogs({ onInsert }) {
   const { user, dialog, set } = useGitStore();
   return (
     <Dialog open={!!user && !!dialog} onOpenChange={(open) => !open && set({ dialog: "" })}>
@@ -457,6 +469,7 @@ export function GitHubDialogs() {
         {dialog === "repos" && <RepoPicker />}
         {dialog === "commit" && <CommitForm />}
         {dialog === "history" && <FileHistory />}
+        {dialog === "diagram" && <DiagramPicker onInsert={onInsert} />}
       </DialogContent>
     </Dialog>
   );

@@ -61,7 +61,8 @@ const server = createServer(async (req, res) => {
     let json = {};
     try { json = JSON.parse(body); } catch { /* no body */ }
     const data = github(req.method, url.pathname.slice(4), url.searchParams, json);
-    reply = new Response(JSON.stringify(data ?? { message: "Not Found" }), { status: data ? 200 : 404 });
+    if (data?.content && req.headers.accept?.includes("raw")) reply = new Response(Buffer.from(data.content, "base64"));
+    else reply = new Response(JSON.stringify(data ?? { message: "Not Found" }), { status: data ? 200 : 404 });
   } else {
     const env = {
       GITHUB_CLIENT_ID: "id", GITHUB_CLIENT_SECRET: "secret", SESSION_SECRET: "s".repeat(32),
@@ -297,6 +298,31 @@ const tests = {
     await page.getByRole("button", { name: "Push to GitHub" }).click();
     await page.getByText("Pushed to GitHub.").waitFor();
     assert.equal(files["docs/a.md"], "# As it was\n");
+    assert.deepEqual(page.errors, []);
+  },
+
+  "GitHub: a link opens its file, and a diagram of md2arch goes into it": async () => {
+    resetGitHub();
+    files["docs/architecture/shop.md"] = "# Shop\n";
+    files["docs/architecture/shop.checkout.svg"] = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="red"/></svg>';
+    const page = await open();
+    await signInAndOpen(page);
+    await page.goto(`${origin}/app?repo=sam/notes&file=docs/b.md&x=1`);
+    await until("b.md to open", async () => (await editor(page).inputValue()) === "# Second\n");
+    assert.equal(new URL(page.url()).search, "?x=1");
+    await editor(page).fill("---\napp: md2docs\n---\n# Second\n");
+    await editor(page).evaluate((el) => el.setSelectionRange(0, 0));
+    await page.getByRole("button", { name: "Diagram from md2arch" }).click();
+    await page.getByRole("list", { name: "Diagrams" }).getByRole("button", { name: /Checkout/ }).click();
+    assert.equal(await editor(page).inputValue(), '---\napp: md2docs\n---\n\n![Checkout](architecture/shop.checkout.svg "md2arch")\n\n# Second\n');
+    const shown = page.locator('.page-content-wrapper img[alt="Checkout"]').first();
+    await until("the diagram to load", () => shown.evaluate((img) => img.complete && img.naturalWidth === 800 && img.clientHeight > 300));
+    await shown.click();
+    const edit = new URL(await page.getByRole("link", { name: "Edit in md2arch" }).getAttribute("href"));
+    assert.equal(edit.search, "?repo=sam%2Fnotes&file=docs%2Farchitecture%2Fshop.md&branch=main&picture=shop.checkout.svg");
+    await page.goto(`${origin}/app?repo=sam/gone&file=a.md`);
+    await page.getByText("no access to sam/gone").waitFor();
+    await until("the open file to stay", async () => (await editor(page).inputValue()).startsWith("---\napp: md2docs"));
     assert.deepEqual(page.errors, []);
   },
 
