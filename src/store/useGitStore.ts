@@ -2,7 +2,8 @@
 /* The GitHub workspace: chosen repositories, their files, and uncommitted
    edits kept per file in this browser until they are pushed. */
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { persist, createJSONStorage } from "zustand/middleware";
+import { loadItem, saveItem, removeItem } from "@/lib/storage";
 import { useDocStore } from "@/store/useDocStore";
 import { parseTemplate, templateToJson, TEMPLATE_FILE } from "@/lib/templateFile";
 
@@ -122,6 +123,9 @@ export const useGitStore = create(persist((set, get) => {
     set,
 
     init: async () => {
+      // anything set before the stored drafts are read would overwrite them
+      const { persist: saved } = useGitStore;
+      if (!saved.hasHydrated()) await new Promise((done) => saved.onFinishHydration(done));
       const me = await fetch("/api/auth/me").then((r) => r.json()).catch(() => null);
       if (!me?.configured) return;
       set({ configured: true, user: me.user });
@@ -282,6 +286,11 @@ export const useGitStore = create(persist((set, get) => {
   };
 }, {
   name: "md2docs_github",
+  storage: createJSONStorage(() => ({
+    getItem: loadItem,
+    setItem: (key, value) => saveItem(key, value, "your uncommitted edits"),
+    removeItem,
+  })),
   partialize: ({ login, repos, files, expanded, activeKey, collapsed }) => ({ login, repos, files, expanded, activeKey, collapsed }),
 }));
 

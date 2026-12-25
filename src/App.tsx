@@ -34,6 +34,7 @@ import {
   ChevronDown, Share2,
 } from "lucide-react";
 import { WordIcon, PdfIcon, HtmlIcon } from "@/components/ExportIcons";
+import SaveErrorBar from "@/components/SaveErrorBar";
 import ShareDialog from "@/components/ShareDialog";
 import SharedView from "@/components/SharedView";
 import { readShareToken } from "@/lib/share";
@@ -637,6 +638,7 @@ function Editor({ embedded }) {
 
       {!isVsCode && <><GitHubStatusBar /><GitHubDialogs /></>}
 
+      <SaveErrorBar />
       <ShareDialog open={shareOpen} onOpenChange={setShareOpen} baseUrl={shareBase} />
       <PdfDialog open={pdfOpen} onOpenChange={setPdfOpen} />
       <TemplatesDialog open={templatesOpen} onOpenChange={setTemplatesOpen} />

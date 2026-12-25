@@ -31,3 +31,5 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Compare exports with the preview
         run: node test/e2e.mjs
+      - name: Test the designer, saved work and GitHub sync in a browser
+        run: node --import tsx test/ui.mjs
