@@ -326,6 +326,42 @@ const tests = {
     assert.deepEqual(page.errors, []);
   },
 
+  "GitHub: a new document starts in a repository, with a diagram in it": async () => {
+    resetGitHub();
+    files["docs/architecture/shop.md"] = "# Shop\n";
+    files["docs/architecture/shop.checkout.svg"] = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="red"/></svg>';
+    const page = await open();
+    await signInAndOpen(page);
+    const picture = '![Checkout](architecture/shop.checkout.svg "md2arch")';
+    await page.goto(`${origin}/app?repo=sam/notes&diagram=docs/architecture/shop.checkout.svg`);
+    await until("the document", async () => (await editor(page).inputValue()) === `# Checkout\n\n${picture}\n`);
+    assert.equal(new URL(page.url()).search, "");
+    await page.getByRole("button", { name: "Commit", exact: true }).click();
+    await page.getByRole("button", { name: /push/i }).last().click();
+    await until("the push", () => files["docs/checkout.md"] === `# Checkout\n\n${picture}\n`);
+
+    // a repository asked for without a diagram gives one empty document, however often
+    for (let i = 0; i < 2; i++) {
+      await page.goto(`${origin}/app?repo=sam/notes`);
+      await until("an empty document", async () => (await editor(page).inputValue()) === "" && await page.getByText("document.md").count() > 0);
+    }
+    assert.equal(await page.getByText("document-2.md").count(), 0);
+    await page.getByRole("button", { name: "Commit", exact: true }).click();
+    await page.getByRole("button", { name: "Discard docs/document.md" }).click();
+    await until("the new file to go", async () => await page.getByText("document.md").count() === 0);
+    await page.keyboard.press("Escape");
+
+    // a document of no repository gets a place when its first diagram goes in
+    await page.getByRole("button", { name: "New document" }).click();
+    await editor(page).fill("# Mine\n");
+    await page.getByRole("button", { name: "Diagram from md2arch" }).click();
+    await page.getByRole("list", { name: "Diagrams" }).getByRole("button", { name: /Checkout/ }).click();
+    await until("the diagram", async () => (await editor(page).inputValue()).includes(picture));
+    assert.match(await editor(page).inputValue(), /# Mine/);
+    await page.locator('.page-content-wrapper img[alt="Checkout"]').first().waitFor();
+    assert.deepEqual(page.errors, []);
+  },
+
   "GitHub: a file changed by someone else is not overwritten": async () => {
     resetGitHub();
     const page = await open();
