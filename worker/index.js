@@ -199,7 +199,7 @@ async function handle(request, env) {
 
   if (url.pathname === "/api/auth/github/callback") {
     const back = (error) => {
-      const headers = new Headers({ location: `/dashboard${error ? `?auth_error=${encodeURIComponent(error)}` : "?github=1"}` });
+      const headers = new Headers({ location: `/app${error ? `?auth_error=${encodeURIComponent(error)}` : "?github=1"}` });
       headers.append("set-cookie", cookie(url, STATE, "", 0));
       return { status: 302, headers };
     };

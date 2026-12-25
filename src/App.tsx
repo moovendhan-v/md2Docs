@@ -39,6 +39,9 @@ import ShareDialog from "@/components/ShareDialog";
 import SharedView from "@/components/SharedView";
 import { readShareToken } from "@/lib/share";
 
+/* The editor lives at /app; /dashboard is its old address and still works. */
+const isEditorPath = () => /^\/(app|dashboard)\/?$/.test(window.location.pathname);
+
 /* A "#share=…" link opens the read-only viewer instead of the editor. */
 export default function App({ embedded = "" }) {
   const [shareToken, setShareToken] = useState(() => (embedded ? "" : readShareToken(window.location.hash)));
@@ -70,7 +73,7 @@ function Editor({ embedded }) {
   const isVsCode = Boolean(embedded);
 
   const [view, setView] = useState(() => {
-    return isVsCode || window.location.pathname === "/dashboard" ? "editor" : "landing";
+    return isVsCode || isEditorPath() ? "editor" : "landing";
   });
   const [pdfOpen, setPdfOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -114,7 +117,7 @@ function Editor({ embedded }) {
   // Popstate navigation syncing
   useEffect(() => {
     const handlePopState = () => {
-      if (!isVsCode) setView(window.location.pathname === "/dashboard" ? "editor" : "landing");
+      if (!isVsCode) setView(isEditorPath() ? "editor" : "landing");
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
@@ -122,7 +125,7 @@ function Editor({ embedded }) {
 
   const navigateTo = (newView) => {
     setView(newView);
-    const path = newView === "editor" ? "/dashboard" : "/";
+    const path = newView === "editor" ? "/app" : "/";
     if (window.location.pathname !== path) {
       window.history.pushState(null, "", path);
     }
