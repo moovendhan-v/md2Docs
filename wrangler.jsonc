@@ -5,7 +5,7 @@
   // GitHub sync. The client ID is public. Set GITHUB_CLIENT_SECRET and
   // SESSION_SECRET as secrets on the Worker; without them the button stays hidden.
   "vars": {
-    "GITHUB_CLIENT_ID": "Ov23liCkcSHAyGCXdKE5"
+    "GITHUB_CLIENT_ID": "Ov23liVjwTpG91HoF5aC"
   },
   "main": "worker/index.js",
   "assets": {
