@@ -170,6 +170,23 @@ const tests = {
     assert.deepEqual(page.errors, []);
   },
 
+  "problems are listed before a file is exported": async () => {
+    const page = await open();
+    await editor(page).fill("# Report\n\n![chart](missing.png)\n\n[see](#nowhere) and [top](#report)[^1]\n\n```mermaid\nnot a diagram\n```\n");
+    const word = page.getByTitle("Md2Docs: Save as Word (.docx)");
+    await word.click();
+    const list = page.getByRole("list", { name: "Problems" });
+    await list.waitFor();
+    const text = (await list.getByRole("listitem").allInnerTexts()).join(" | ");
+    for (const wanted of [/missing\.png/, /#nowhere/, /Footnote \[1\]/, /Diagram can't be drawn/]) assert.match(text, wanted);
+    assert.doesNotMatch(text, /#report/);
+    await list.getByRole("listitem").filter({ hasText: "#nowhere" }).getByRole("button", { name: "Show" }).click();
+    await until("the link to be selected", () => editor(page).evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd) === "#nowhere"));
+    await word.click();
+    const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export anyway" }).click()]);
+    assert.match(file.suggestedFilename(), /\.docx$/);
+  },
+
   "a save that fails says so": async () => {
     const page = await open();
     await page.evaluate(() => {

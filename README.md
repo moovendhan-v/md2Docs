@@ -216,3 +216,9 @@ lines at the top of a file can name a different template.
 With a GitHub file open, the clock icon beside its name lists its last 30
 commits on the current branch. Pick one to read it, and restore it as an
 uncommitted edit.
+
+## Check before export
+
+The PDF, Word and HTML buttons first look for pictures that don't load, links
+to missing headings, footnotes without text, and diagrams or formulas with
+errors. Any found are listed, with the option to export anyway.

@@ -7,12 +7,14 @@ import { addPicture, isPicture, usePictures } from "@/store/usePictures";
 import { TEMPLATES } from "@/lib/templates";
 import { parseMarkdown } from "@/lib/parser";
 import { blocksToHtml } from "@/lib/renderHtml";
-import { buildDocxBlob, buildPdfBlob, buildHtmlBlob, downloadBlob, printDocument } from "@/lib/exportActions";
+import { buildDocxBlob, buildPdfBlob, buildHtmlBlob, downloadBlob, printDocument, waitForPreview } from "@/lib/exportActions";
 import { headingPages } from "@/lib/paginate";
 import { getVsCodeApi } from "@/lib/vscode";
 
 import PagedPreview from "@/components/PagedPreview";
 import PdfDialog from "@/components/PdfDialog";
+import ExportCheck from "@/components/ExportCheck";
+import { findProblems } from "@/lib/checks";
 import TemplatesDialog from "@/components/TemplatesDialog";
 import TemplateGallery from "@/components/TemplateGallery";
 import CustomizePanel from "@/components/CustomizePanel";
@@ -101,7 +103,26 @@ function Editor({ embedded }) {
   const dragDepth = useRef(0);
 
   // In VS Code the extension owns the save dialog; in the browser we download.
+  const [check, setCheck] = useState(null); // { format, problems }
+  const checking = useRef(false);
   const runExport = async (format) => {
+    if (checking.current) return;
+    checking.current = true;
+    let problems = [];
+    try {
+      await waitForPreview();
+      const preview = document.getElementById("md2docs-measure");
+      if (preview) problems = await findProblems(preview);
+    } catch (err) {
+      console.error(err); // a failed check must not block the export
+    } finally {
+      checking.current = false;
+    }
+    if (problems.length) setCheck({ format, problems });
+    else await exportNow(format);
+  };
+
+  const exportNow = async (format) => {
     const vscode = getVsCodeApi();
     if (vscode) { vscode.postMessage({ type: "requestExport", format }); return; }
     if (format === "pdf") { setPdfOpen(true); return; }
@@ -684,6 +705,7 @@ function Editor({ embedded }) {
       {!isVsCode && <><GitHubStatusBar /><GitHubDialogs /></>}
 
       <SaveErrorBar />
+      <ExportCheck problems={check?.problems} onClose={() => setCheck(null)} onExport={() => { setCheck(null); exportNow(check.format); }} />
       <ShareDialog open={shareOpen} onOpenChange={setShareOpen} baseUrl={shareBase} />
       <PdfDialog open={pdfOpen} onOpenChange={setPdfOpen} />
       <TemplatesDialog open={templatesOpen} onOpenChange={setTemplatesOpen} />
