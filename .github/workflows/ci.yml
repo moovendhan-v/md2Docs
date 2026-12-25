@@ -33,3 +33,22 @@ jobs:
         run: node test/e2e.mjs
       - name: Test the designer, saved work and GitHub sync in a browser
         run: node --import tsx test/ui.mjs
+
+  action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Export the sample with the GitHub Action
+        uses: ./
+        with:
+          files: test/action/*.md
+          formats: docx,pdf
+      - name: Check the results
+        run: |
+          unzip -l md2docs-out/test/action/sample.docx | grep -q 'word/media/.*\.png'
+          head -c 5 md2docs-out/test/action/sample.pdf | grep -q '%PDF-'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sample-exports
+          path: md2docs-out

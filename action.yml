@@ -1,0 +1,38 @@
+name: Md2Docs export
+description: Turn Markdown files into Word, PDF or HTML with your md2docs template.
+inputs:
+  files:
+    description: Markdown files or patterns, one per line (for example docs/**/*.md).
+    required: true
+  formats:
+    description: Any of docx, pdf, html, separated by commas.
+    default: docx
+  output:
+    description: Folder to write into.
+    default: md2docs-out
+  template:
+    description: A built-in template name, used where no template file or front matter applies.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Set up md2docs
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        npm ci --no-audit --no-fund
+        (cd vscode-extension && npm ci --no-audit --no-fund && npm run build)
+        npm install --no-save --no-audit --no-fund playwright@1.63.0
+        npx playwright install --with-deps chromium
+    - name: Export
+      shell: bash
+      env:
+        MD2DOCS_FILES: ${{ inputs.files }}
+        MD2DOCS_FORMATS: ${{ inputs.formats }}
+        MD2DOCS_OUTPUT: ${{ inputs.output }}
+        MD2DOCS_TEMPLATE: ${{ inputs.template }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: node "$ACTION_PATH/tools/export.mjs" "$MD2DOCS_FILES"
