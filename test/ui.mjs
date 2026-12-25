@@ -83,7 +83,7 @@ async function open() {
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
   page.on("dialog", (d) => d.accept());
-  await page.goto(`${origin}/dashboard`);
+  await page.goto(`${origin}/app`);
   return page;
 }
 const until = async (what, check) => {
