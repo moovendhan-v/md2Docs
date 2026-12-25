@@ -90,4 +90,10 @@ test("a push is one commit, and a file changed on GitHub stops all of it", async
   assert.equal(ok.files[0].sha, "ce013625030ba8dba906f756967f9e9ca394464a"); // git hash-object
   assert.deepEqual(writes.map((w) => w[0]), ["POST", "POST", "PATCH"]);
   assert.equal(writes[0][2].tree.length, 2);
+
+  // a pasted picture is uploaded as bytes, and left alone when already there
+  writes.length = 0;
+  await push([{ path: "i/new.png", content: "aGk=", base64: true }, { path: "a.md", content: "aGk=", base64: true }]);
+  assert.deepEqual(writes[0][2], { content: "aGk=", encoding: "base64" });
+  assert.deepEqual(writes[1][2].tree, [{ path: "i/new.png", mode: "100644", type: "blob", sha: "made" }]);
 });

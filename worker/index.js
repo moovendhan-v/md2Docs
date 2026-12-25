@@ -93,21 +93,29 @@ async function blobSha(text) {
 async function commit(gh, { repo, branch, message, files, pullRequest }) {
   const post = (path, body, method = "POST") => gh(path, { method, body: JSON.stringify(body) });
   const head = (await gh(`/repos/${repo}/git/ref/heads/${encodePath(branch)}`)).object.sha;
+  const wanted = [];
   for (const f of files) {
     const current = await gh(contents(repo, f.path, head)).then((x) => x.sha, (err) => {
       if (err.status !== 404) throw err;
     });
+    // a pasted picture is named after its contents, so one already there is the same one
+    if (f.base64 && current) continue;
+    wanted.push(f);
     if (current !== (f.sha || undefined)) {
       throw new GitHubError(409, `${f.path} changed on GitHub since you opened it. Nothing was pushed.`);
     }
   }
+  const entries = await Promise.all(wanted.map(async (f) => ({
+    path: f.path, mode: "100644", type: "blob",
+    ...(f.base64 ? { sha: (await post(`/repos/${repo}/git/blobs`, { content: f.content, encoding: "base64" })).sha } : { content: f.content }),
+  })));
   const base = await gh(`/repos/${repo}/git/commits/${head}`);
   const tree = await post(`/repos/${repo}/git/trees`, {
     base_tree: base.tree.sha,
-    tree: files.map((f) => ({ path: f.path, mode: "100644", type: "blob", content: f.content })),
+    tree: entries,
   });
   const made = await post(`/repos/${repo}/git/commits`, { message: message.trim(), tree: tree.sha, parents: [head] });
-  const done = { files: await Promise.all(files.map(async (f) => ({ path: f.path, sha: await blobSha(f.content) }))) };
+  const done = { files: await Promise.all(wanted.map(async (f, i) => ({ path: f.path, sha: entries[i].sha || await blobSha(f.content) }))) };
   if (!pullRequest) {
     // not forced: GitHub refuses if the branch moved in the meantime
     await post(`/repos/${repo}/git/refs/heads/${encodePath(branch)}`, { sha: made.sha }, "PATCH");

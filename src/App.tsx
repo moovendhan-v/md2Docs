@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useDocStore } from "@/store/useDocStore";
 import { useViewStyles } from "@/store/viewStyles";
 import { useFileTemplate } from "@/store/fileSettings";
+import { addPicture, isPicture, usePictures } from "@/store/usePictures";
 import { TEMPLATES } from "@/lib/templates";
 import { parseMarkdown } from "@/lib/parser";
 import { blocksToHtml } from "@/lib/renderHtml";
@@ -168,9 +169,10 @@ function Editor({ embedded }) {
   // Build heading→page map from paginated HTML (two-pass: updates after paginator runs)
   const headingPageMap = useMemo(() => headingPages(pages), [pages]);
 
+  const pictureVersion = usePictures((s) => s.version);
   const html = useMemo(
     () => blocksToHtml(blocks, styles, { hrPageBreak, pageMap: headingPageMap, tocOptions, assetBase }, elementOverrides),
-    [blocks, styles, hrPageBreak, elementOverrides, headingPageMap, tocOptions, assetBase]
+    [blocks, styles, hrPageBreak, elementOverrides, headingPageMap, tocOptions, assetBase, pictureVersion]
   );
 
 
@@ -270,7 +272,44 @@ function Editor({ embedded }) {
   const onDragEnter = (e) => { e.preventDefault(); dragDepth.current++; setDragging(true); };
   const onDragLeave = (e) => { e.preventDefault(); if (--dragDepth.current <= 0) { dragDepth.current = 0; setDragging(false); } };
   const onDragOver = (e) => e.preventDefault();
-  const onDrop = (e) => { e.preventDefault(); dragDepth.current = 0; setDragging(false); loadFile(e.dataTransfer.files?.[0]); };
+  /* Pasted or dropped pictures go where the cursor is, each on its own line. */
+  const insertPictures = async (files) => {
+    try {
+      const made = [];
+      for (const file of files) made.push(await addPicture(file));
+      const textarea = document.getElementById("md-textarea");
+      if (!textarea) return;
+      const { value, selectionStart: start, selectionEnd: end } = textarea;
+      const before = value.slice(0, start);
+      const lead = !before || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+      const added = `${lead}${made.join("\n\n")}\n`;
+      const text = before + added + value.slice(end);
+      setMarkdown(text);
+      pushHistory(text);
+      setTimeout(() => { textarea.focus(); textarea.setSelectionRange(start + added.length, start + added.length); }, 50);
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const onPaste = (e) => {
+    // copied text often carries a picture of itself; keep the text then
+    if (e.clipboardData.getData("text/plain")) return;
+    const files = Array.from(e.clipboardData.files).filter(isPicture);
+    if (!files.length) return;
+    e.preventDefault();
+    insertPictures(files);
+  };
+
+  const onDrop = (e) => {
+    e.preventDefault();
+    dragDepth.current = 0;
+    setDragging(false);
+    const files = Array.from(e.dataTransfer.files || []);
+    const images = files.filter(isPicture);
+    if (images.length) insertPictures(images);
+    else loadFile(files[0]);
+  };
 
   const insertMarkdown = (syntax) => {
     const textarea = document.getElementById("md-textarea");
@@ -322,7 +361,7 @@ function Editor({ embedded }) {
         <div className="pointer-events-none absolute inset-0 z-[60] flex items-center justify-center bg-primary/10 backdrop-blur-[2px]">
           <div className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-primary bg-background px-10 py-8 shadow-xl">
             <FileUp className="h-8 w-8 text-primary" />
-            <div className="text-sm font-medium">Drop your .md file to load it</div>
+            <div className="text-sm font-medium">Drop a .md file or a picture</div>
           </div>
         </div>
       )}
@@ -595,6 +634,7 @@ function Editor({ embedded }) {
               value={markdown}
               onChange={(e) => setMarkdown(e.target.value)}
               onKeyDown={handleKeyDown}
+              onPaste={onPaste}
               placeholder="# Paste your markdown here…"
             />
           </div>

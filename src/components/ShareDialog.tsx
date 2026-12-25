@@ -1,6 +1,7 @@
 //@ts-nocheck
 import { useEffect, useState } from "react";
 import { useDocStore } from "@/store/useDocStore";
+import { inlinePictures } from "@/lib/pictures";
 import { encodeShare, localImageCount, EXPIRY_OPTIONS, DEFAULT_SHARE_BASE } from "@/lib/share";
 import { getVsCodeApi } from "@/lib/vscode";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -29,7 +30,7 @@ export default function ShareDialog({ open, onOpenChange, baseUrl = "" }) {
       try {
         const s = useDocStore.getState();
         const token = await encodeShare({
-          n: s.fileName, m: s.markdown, s: s.cover.enabled ? { ...s.styles, coverPage: s.cover } : s.styles, o: s.elementOverrides,
+          n: s.fileName, m: inlinePictures(s.markdown), s: s.cover.enabled ? { ...s.styles, coverPage: s.cover } : s.styles, o: s.elementOverrides,
           meta: s.documentMeta, toc: s.tocOptions, hr: s.hrPageBreak,
           c: s.compact, dl: allowDownload, exp: expiry ? Date.now() + expiry : 0,
         }, password);
@@ -53,7 +54,7 @@ export default function ShareDialog({ open, onOpenChange, baseUrl = "" }) {
     else window.open(link, "_blank", "noopener");
   };
 
-  const localImages = open ? localImageCount(markdown) : 0;
+  const localImages = open ? localImageCount(inlinePictures(markdown)) : 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

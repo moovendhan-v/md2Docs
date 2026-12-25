@@ -1,6 +1,7 @@
 /* Drives the built site in a browser: the template designer, saved work, and
    GitHub sync through the real Worker against a pretend GitHub.
    Needs `npm run build` and playwright with Chromium. */
+import JSZip from "jszip";
 import { chromium } from "playwright";
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
@@ -29,9 +30,10 @@ function github(method, route, query, body) {
   if (route.includes("/git/ref/heads/")) return { object: { sha: `c${head}` } };
   if (route.includes("/git/commits/")) return { tree: { sha: `t${head}` } };
   if (method === "GET" && route.includes("/git/trees/")) return { tree: Object.keys(files).map((p) => ({ path: p, type: "blob" })) };
+  if (route.endsWith("/git/blobs")) return { sha: blob(body.content) };
   if (route.endsWith("/git/trees")) { pending = body.tree; return { sha: "tree" }; }
   if (route.endsWith("/git/commits")) { commits.push(pending.map((f) => f.path)); return { sha: "new", html_url: "https://github.com/sam/notes/commit/new" }; }
-  if (method === "PATCH") { for (const f of pending) files[f.path] = f.content; head++; return {}; }
+  if (method === "PATCH") { for (const f of pending) files[f.path] = f.content ?? f.sha; head++; return {}; }
   const file = decodeURIComponent(route.match(/\/contents\/(.+)$/)?.[1] || "");
   if (files[file] !== undefined) return { encoding: "base64", content: Buffer.from(files[file]).toString("base64"), sha: blob(files[file]) };
 }
@@ -198,6 +200,39 @@ const tests = {
     await side.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
     await page.reload();
     await side.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
+    assert.deepEqual(page.errors, []);
+  },
+
+  "a pasted picture is shown, kept and pushed with its document": async () => {
+    resetGitHub();
+    const page = await open();
+    await signInAndOpen(page);
+    await editor(page).fill("# Shot\n");
+    await editor(page).evaluate(async (el) => {
+      const canvas = Object.assign(document.createElement("canvas"), { width: 2400, height: 600 });
+      canvas.getContext("2d").fillRect(0, 0, 2400, 600);
+      const png = await new Promise((ok) => canvas.toBlob(ok, "image/png"));
+      const data = new DataTransfer();
+      data.items.add(new File([png], "image.png", { type: "image/png" }));
+      el.setSelectionRange(el.value.length, el.value.length);
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await until("the link", async () => /!\[screenshot\]\(images\/pasted-[0-9a-f]{12}\.png\)/.test(await editor(page).inputValue()));
+    const width = () => page.evaluate(() => document.querySelector('.page-content-wrapper img[src^="data:image/png"]')?.naturalWidth);
+    await until("the picture in the preview", async () => (await width()) === 1600);
+    await page.waitForTimeout(500);
+    await page.reload();
+    await until("the picture after a reload", async () => (await width()) === 1600);
+
+    const [word] = await Promise.all([page.waitForEvent("download"), page.getByTitle("Md2Docs: Save as Word (.docx)").click()]);
+    const docx = await JSZip.loadAsync(readFileSync(await word.path()));
+    assert.ok(Object.keys(docx.files).some((f) => /^word\/media\/.+\.png$/.test(f)), "the picture is inside the Word file");
+
+    await page.getByRole("button", { name: "Commit", exact: true }).click();
+    await page.getByRole("button", { name: "Push to GitHub" }).click();
+    await page.getByText("Pushed to GitHub.").waitFor();
+    assert.equal(commits[0].length, 2);
+    assert.match(commits[0][1], /^docs\/images\/pasted-[0-9a-f]{12}\.png$/);
     assert.deepEqual(page.errors, []);
   },
 
