@@ -9,6 +9,7 @@ import { applyFileTemplate } from "@/store/fileSettings";
 import { pictures, pictureLinks } from "@/lib/pictures";
 import { combineMarkdown, byPath } from "@/lib/combine";
 import { frontMatterEnd } from "@/lib/frontMatter";
+import { readFileLink } from "@/lib/fileLink";
 import { removePictures } from "@/store/usePictures";
 import { parseTemplate, templateToJson, TEMPLATE_FILE } from "@/lib/templateFile";
 
@@ -113,6 +114,19 @@ export const useGitStore = create(persist((set, get) => {
     if (tree.truncated) set({ note: { text: `${id} is very large, so some files aren't listed.` } });
   };
 
+  /* Loads the file a link asks for, with its place in the sidebar. Returns its key. */
+  const openLink = async (link) => {
+    const repo = get().all.find((r) => r.id.toLowerCase() === link.repo.toLowerCase())?.id;
+    if (!repo) throw new Error(`your GitHub account has no access to ${link.repo}`);
+    if (!get().repos.some((r) => r.id === repo)) get().chooseRepos([...get().repos.map((r) => r.id), repo]);
+    const folders = folderOf(link.path).map((_, i, all) => keyOf(repo, all.slice(0, i + 1).join("/")));
+    set({ expanded: { ...get().expanded, ...Object.fromEntries([repo, ...folders].map((k) => [k, true])) } });
+    await loadTree(repo);
+    const key = keyOf(repo, link.path);
+    if (!isChanged(get().files[key])) await fetchFile(repo, link.path);
+    return key;
+  };
+
   const empty = { login: "", repos: [], files: {}, expanded: {}, activeKey: "" };
 
   return {
@@ -138,19 +152,29 @@ export const useGitStore = create(persist((set, get) => {
       const url = new URL(window.location.href);
       const error = url.searchParams.get("auth_error");
       const signedIn = url.searchParams.has("github");
+      const link = readFileLink(url.search);
       if (error || signedIn) {
         url.searchParams.delete("github");
         url.searchParams.delete("auth_error");
         window.history.replaceState(null, "", url);
         if (error) set({ note: { bad: true, text: error } });
       }
-      if (!me.user) return;
+      if (!me.user) {
+        if (link) set({ note: { text: `Sign in with GitHub to open ${link.path}.` } });
+        return;
+      }
+      if (link) {
+        url.searchParams.delete("repo");
+        url.searchParams.delete("file");
+        window.history.replaceState(null, "", url);
+      }
       // another account on this browser never sees the previous one's files
       if (get().login !== me.user.login) set({ ...empty, login: me.user.login, paths: {} });
       await run("Loading repositories…", async () => {
         set({ all: await call("/api/gh/repos") });
         await Promise.all(get().repos.filter((r) => get().expanded[r.id]).map((r) => loadTree(r.id)));
-        const key = get().activeKey;
+        let key = get().activeKey;
+        if (link) key = await openLink(link).catch((err) => { fail(new Error(`Could not open ${link.path}: ${err.message}`)); return key; });
         if (get().files[key]) {
           const { repo } = splitKey(key);
           if (!get().paths[repo]) await loadTree(repo);
@@ -173,6 +197,8 @@ export const useGitStore = create(persist((set, get) => {
       set({ repos: chosen, dialog: "" });
       if (!ids.includes(splitKey(get().activeKey).repo)) get().detach();
     },
+
+    refreshFiles: (id) => run("Loading files…", () => loadTree(id)),
 
     toggle: (id) => {
       const open = !get().expanded[id];

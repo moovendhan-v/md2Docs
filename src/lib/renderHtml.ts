@@ -63,7 +63,7 @@ function inlineHtml(runs, st, base = "") {
           return wrapFlags(`<a href="${esc(safeUrl(r.href))}" style="color:${st.link.color};${underline}">${text}</a>`, r);
         }
         case "image":
-          return wrapFlags(`<img src="${esc(resolveSrc(r.src, base))}" alt="${esc(r.text || "")}" style="display:block;margin:12pt auto;max-width:100%;max-height:220px;border-radius:8px;object-fit:contain;" />`, r);
+          return wrapFlags(`<img src="${esc(resolveSrc(r.src, base))}" alt="${esc(r.text || "")}" style="display:block;margin:12pt auto;max-width:100%;max-height:${r.diagram ? 480 : 220}px;border-radius:8px;object-fit:contain;" />`, r);
         case "linked-image":
           return wrapFlags(`<a href="${esc(safeUrl(r.href))}" style="display:inline-block;"><img src="${esc(resolveSrc(r.src, base))}" alt="${esc(r.text || "")}" style="height:28px;margin:2px;vertical-align:middle;" /></a>`, r);
         default:

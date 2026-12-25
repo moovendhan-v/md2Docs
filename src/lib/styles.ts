@@ -43,5 +43,6 @@ export const compactHtml = (html: string) =>
     .replace(/(margin(?:-top|-bottom)?:)([^;"]+)/g, (_, prop, value) =>
       prop + value.replace(/(\d+(?:\.\d+)?)pt/g, (__: string, n: string) => `${Number(n) * COMPACT.space}pt`))
     .replace(/max-height:220px/g, "max-height:150px")
+    .replace(/max-height:480px/g, "max-height:330px")
     .replace(/max-height: 360px/g, "max-height: 250px")
     .replace(/min-height:180px/g, "min-height:0");

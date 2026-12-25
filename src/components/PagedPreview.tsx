@@ -98,6 +98,7 @@ export default function PagedPreview({ html: source, readOnly = false }) {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectedType, setInspectedType] = useState("page");
   const [inspectedEid, setInspectedEid] = useState(null);
+  const [inspectedImage, setInspectedImage] = useState("");
 
   const geom = getPageGeometry(styles.page.margin || "normal");
 
@@ -213,6 +214,7 @@ export default function PagedPreview({ html: source, readOnly = false }) {
     const { type, eid } = detectElementInfo(e.target);
     setInspectedType(type);
     setInspectedEid(eid);
+    setInspectedImage(e.target.tagName === "IMG" ? e.target.getAttribute("src") : "");
     setInspectorOpen(true);
   }, [readOnly]);
 
@@ -243,6 +245,7 @@ export default function PagedPreview({ html: source, readOnly = false }) {
         onOpenChange={setInspectorOpen}
         elementType={inspectedType}
         eid={inspectedEid}
+        image={inspectedImage}
       />
 
       {/* Floating controls bar */}
