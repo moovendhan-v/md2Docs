@@ -5,6 +5,7 @@ import JSZip from "jszip";
 import { chromium } from "playwright";
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
+import { deflateRawSync } from "node:zlib";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
@@ -45,6 +46,7 @@ function github(method, route, query, body) {
 /* ── the site: static files, the Worker for /api, GitHub under /_gh ── */
 const asset = (pathname) => {
   let file = path.join(root, decodeURIComponent(pathname));
+  if (existsSync(`${file}.html`)) file += ".html"; // as Cloudflare does
   if (!file.startsWith(root) || !existsSync(file) || statSync(file).isDirectory()) file = path.join(root, "index.html");
   return new Response(readFileSync(file), { headers: { "content-type": types[path.extname(file)] || "application/octet-stream" } });
 };
@@ -359,6 +361,57 @@ const tests = {
     await until("the diagram", async () => (await editor(page).inputValue()).includes(picture));
     assert.match(await editor(page).inputValue(), /# Mine/);
     await page.locator('.page-content-wrapper img[alt="Checkout"]').first().waitFor();
+    assert.deepEqual(page.errors, []);
+  },
+
+  "the front page can be read without JavaScript, and leads to the editor": async () => {
+    const html = await (await fetch(`${origin}/`)).text();
+    assert.match(html, /<h1[^>]*>Transform Markdown into/);
+    assert.match(html, /<a href="https:\/\/profile\.cybertechmind\.com"/);
+    assert.match(html, /<link rel="canonical" href="https:\/\/md2docs\.cybertechmind\.com\/?"/);
+    assert.match(await (await fetch(`${origin}/robots.txt`)).text(), /^Sitemap: /m);
+    assert.match(await (await fetch(`${origin}/sitemap.xml`)).text(), /<urlset/);
+
+    const page = await open();
+    const front = page.getByRole("heading", { level: 1, name: /Transform Markdown/ });
+    await page.goto(`${origin}/`);
+    await page.getByRole("button", { name: /Get Started/ }).click();
+    await editor(page).waitFor();
+    assert.equal(new URL(page.url()).pathname, "/app");
+    await page.goBack();
+    await front.waitFor();
+    await page.goForward();
+    await editor(page).waitFor();
+    await page.reload();
+    await editor(page).waitFor();
+    // the old address, and one that is not a share link after all
+    await page.goto(`${origin}/dashboard`);
+    await editor(page).waitFor();
+    await page.goto(`${origin}/#share=nonsense`);
+    await front.waitFor();
+    assert.deepEqual(page.errors, []);
+  },
+
+  "a share link opens the document, not the front page": async () => {
+    const page = await open();
+    const token = `p.${deflateRawSync(JSON.stringify({ m: "# Shared words\n", n: "note" })).toString("base64url")}`;
+    await page.addInitScript(() => {
+      window.flashed = false;
+      const look = () => {
+        const h1 = document.querySelector(".front-page h1");
+        if (h1 && getComputedStyle(h1).visibility === "visible") window.flashed = true;
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await page.goto(`${origin}/#share=${token}`);
+    await page.getByRole("heading", { name: "Shared words" }).first().waitFor();
+    assert.equal(await page.evaluate(() => window.flashed), false);
+    // the same when the link is opened from the front page
+    await page.goto(`${origin}/`);
+    await page.getByRole("heading", { level: 1, name: /Transform Markdown/ }).waitFor();
+    await page.evaluate((t) => { window.location.hash = `share=${t}`; }, token);
+    await page.getByRole("heading", { name: "Shared words" }).first().waitFor();
     assert.deepEqual(page.errors, []);
   },
 
