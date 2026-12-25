@@ -21,6 +21,7 @@ Visit the website at [md2docs.cybertechmind.com](https://md2docs.cybertechmind.c
 [![Md2Docs Alternative Banner](https://cdn.jsdelivr.net/gh/moovendhan-v/md2Docs@refs/heads/main/vscode-extension/assets/banner2.png)](https://md2docs.cybertechmind.com)
 
 - **Template Designer**: Drag logos, text, border boxes and lines onto an A4 page, and save it as a template.
+- **Details in the File**: `title`, `author`, `organization`, `template` and `cover` lines at the top of a Markdown file set it up for you.
 - **Team Templates**: Put `md2docs.template.json` in your project and the preview and exports use it.
 - **Searchable PDFs**: Text in exported PDFs can be selected, copied and searched (Latin scripts).
 - **Cover Page**: Turn it on under Design → Styles.
