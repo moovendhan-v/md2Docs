@@ -1,8 +1,15 @@
 import { create } from "zustand";
 import { TEMPLATES, DEFAULT_MD } from "@/lib/templates";
 import { normalizeStyles } from "@/lib/styles";
+import { loadItem, saveItem } from "@/lib/storage";
 
 const clone = (o: any) => JSON.parse(JSON.stringify(o));
+
+const TEMPLATES_KEY = "md2docs_custom_templates_v1";
+let templatesLoaded: Promise<boolean> = Promise.resolve(true);
+/* Never before the stored ones are read, or they would be overwritten. */
+const persistTemplates = () =>
+  templatesLoaded.then((ok) => ok && saveItem(TEMPLATES_KEY, JSON.stringify(useDocStore.getState().customTemplates), "your templates"));
 
 export interface TocOptions {
   enabled: boolean;
@@ -117,34 +124,28 @@ export const useDocStore = create<DocStore>((set, get) => ({
   customTemplates: {}, // { [id]: TemplateConfig }
 
   loadCustomTemplates: () => {
-    try {
-      const stored = typeof window !== "undefined" ? localStorage.getItem("md2docs_custom_templates_v1") : null;
-      if (stored) {
-        set({ customTemplates: JSON.parse(stored) });
-      }
-    } catch (e) {
+    templatesLoaded = loadItem(TEMPLATES_KEY).then((stored) => {
+      if (stored) set((state) => ({ customTemplates: { ...JSON.parse(stored), ...state.customTemplates } }));
+      return true;
+    }).catch((e) => {
       console.error("Failed to load custom templates", e);
-    }
-  },
-
-  saveCustomTemplate: (template) => {
-    set((state) => {
-      const updated = { ...state.customTemplates, [template.id]: template };
-      if (typeof window !== "undefined") {
-        localStorage.setItem("md2docs_custom_templates_v1", JSON.stringify(updated));
-      }
-      return { customTemplates: updated };
+      return false;
     });
   },
 
+  saveCustomTemplate: (template) => {
+    set((state) => ({ customTemplates: { ...state.customTemplates, [template.id]: template } }));
+    persistTemplates();
+  },
+
   deleteCustomTemplate: (id) => {
-    set((state) => {
-      const updated = { ...state.customTemplates };
-      delete updated[id];
-      if (typeof window !== "undefined") {
-        localStorage.setItem("md2docs_custom_templates_v1", JSON.stringify(updated));
-      }
-      return { customTemplates: updated };
+    templatesLoaded.then(() => {
+      set((state) => {
+        const updated = { ...state.customTemplates };
+        delete updated[id];
+        return { customTemplates: updated };
+      });
+      persistTemplates();
     });
   },
 

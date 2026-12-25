@@ -1,0 +1,216 @@
+/* Drives the built site in a browser: the template designer, saved work, and
+   GitHub sync through the real Worker against a pretend GitHub.
+   Needs `npm run build` and playwright with Chromium. */
+import { chromium } from "playwright";
+import { createServer } from "node:http";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import assert from "node:assert/strict";
+import worker from "../worker/index.js";
+
+const root = path.resolve("out");
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png" };
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpN3wAAAABJRU5ErkJggg==", "base64");
+
+/* ── pretend GitHub ── */
+const blob = (text) => createHash("sha1").update(`blob ${Buffer.byteLength(text)}\0${text}`).digest("hex");
+let files, commits, head, pending;
+const resetGitHub = () => {
+  files = { "docs/a.md": "# From repo\n", "docs/b.md": "# Second\n" };
+  commits = [];
+  head = 1;
+};
+function github(method, route, query, body) {
+  if (route === "/login/oauth/access_token") return { access_token: "gho_test" };
+  if (route === "/user") return { login: "sam", avatar_url: "" };
+  if (route === "/user/repos") return [{ full_name: "sam/notes", private: true, default_branch: "main", permissions: { push: true } }];
+  if (route.endsWith("/branches")) return [{ name: "main" }];
+  if (route.includes("/git/ref/heads/")) return { object: { sha: `c${head}` } };
+  if (route.includes("/git/commits/")) return { tree: { sha: `t${head}` } };
+  if (method === "GET" && route.includes("/git/trees/")) return { tree: Object.keys(files).map((p) => ({ path: p, type: "blob" })) };
+  if (route.endsWith("/git/trees")) { pending = body.tree; return { sha: "tree" }; }
+  if (route.endsWith("/git/commits")) { commits.push(pending.map((f) => f.path)); return { sha: "new", html_url: "https://github.com/sam/notes/commit/new" }; }
+  if (method === "PATCH") { for (const f of pending) files[f.path] = f.content; head++; return {}; }
+  const file = decodeURIComponent(route.match(/\/contents\/(.+)$/)?.[1] || "");
+  if (files[file] !== undefined) return { encoding: "base64", content: Buffer.from(files[file]).toString("base64"), sha: blob(files[file]) };
+}
+
+/* ── the site: static files, the Worker for /api, GitHub under /_gh ── */
+const asset = (pathname) => {
+  let file = path.join(root, decodeURIComponent(pathname));
+  if (!file.startsWith(root) || !existsSync(file) || statSync(file).isDirectory()) file = path.join(root, "index.html");
+  return new Response(readFileSync(file), { headers: { "content-type": types[path.extname(file)] || "application/octet-stream" } });
+};
+let origin;
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, origin);
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const body = chunks.length ? Buffer.concat(chunks) : undefined;
+  let reply;
+  if (url.pathname === "/_gh/login/oauth/authorize") {
+    reply = new Response(null, { status: 302, headers: { location: `${url.searchParams.get("redirect_uri")}?code=c&state=${url.searchParams.get("state")}` } });
+  } else if (url.pathname.startsWith("/_gh/")) {
+    let json = {};
+    try { json = JSON.parse(body); } catch { /* no body */ }
+    const data = github(req.method, url.pathname.slice(4), url.searchParams, json);
+    reply = new Response(JSON.stringify(data ?? { message: "Not Found" }), { status: data ? 200 : 404 });
+  } else {
+    const env = {
+      GITHUB_CLIENT_ID: "id", GITHUB_CLIENT_SECRET: "secret", SESSION_SECRET: "s".repeat(32),
+      GITHUB_API: `${origin}/_gh`, GITHUB_WEB: `${origin}/_gh`,
+      ASSETS: { fetch: async (r) => asset(new URL(r.url).pathname) },
+    };
+    reply = await worker.fetch(new Request(url, { method: req.method, headers: req.headers, body }), env);
+  }
+  const headers = Object.fromEntries(reply.headers);
+  if (reply.headers.getSetCookie().length) headers["set-cookie"] = reply.headers.getSetCookie();
+  res.writeHead(reply.status, headers);
+  res.end(Buffer.from(await reply.arrayBuffer()));
+});
+await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+origin = `http://127.0.0.1:${server.address().port}`;
+
+/* ── helpers ── */
+const browser = await chromium.launch();
+async function open() {
+  const context = await browser.newContext({ viewport: { width: 1500, height: 950 } });
+  // nothing outside this machine is needed
+  await context.route((url) => url.origin !== origin, (route) => route.abort());
+  const page = await context.newPage();
+  page.setDefaultTimeout(30000);
+  page.errors = [];
+  page.on("pageerror", (e) => page.errors.push(e.message));
+  page.on("dialog", (d) => d.accept());
+  await page.goto(`${origin}/dashboard`);
+  return page;
+}
+const until = async (what, check) => {
+  for (let i = 0; i < 100; i++) {
+    if (await check()) return;
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+};
+const openDesigner = (page) => page.getByText("Design a template (drag and drop)").first().click();
+const layers = (page) => page.getByRole("list", { name: "Layers" }).locator("li").allInnerTexts();
+const editor = (page) => page.locator("#md-textarea");
+
+async function signInAndOpen(page) {
+  const side = page.getByRole("complementary", { name: "Repositories" });
+  await side.getByRole("button", { name: "Sign in with GitHub" }).click();
+  await page.getByRole("dialog").getByLabel("sam/notes").check();
+  await page.getByRole("button", { name: "Use selected" }).click();
+  await side.getByRole("button", { name: "notes" }).click();
+  await side.getByRole("button", { name: "docs" }).click();
+  await side.getByRole("button", { name: "a.md" }).click();
+  await until("a.md to open", async () => (await editor(page).inputValue()) === "# From repo\n");
+  return side;
+}
+
+const tests = {
+  "designer: one watermark, things under a box can be dragged, saved templates survive a reload": async () => {
+    const page = await open();
+    await openDesigner(page);
+    for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Watermark", exact: true }).click();
+    assert.deepEqual(await layers(page), ["Watermark: DRAFT"]);
+
+    await page.getByRole("button", { name: "Text", exact: true }).click();
+    await page.getByRole("button", { name: "Border box" }).click();
+    const text = await page.getByTestId("el-text").last().boundingBox();
+    await page.mouse.move(text.x + 10, text.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(text.x + 80, text.y + 75, { steps: 6 });
+    await page.mouse.up();
+    const moved = await page.getByTestId("el-text").last().boundingBox();
+    assert.ok(moved.x > text.x + 40 && moved.y > text.y + 40, "the text under the box did not move");
+
+    await page.getByRole("dialog").locator('input[type=file]').setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: PNG });
+    await page.getByTestId("el-image").waitFor();
+    await page.getByLabel("Template name").fill("Kept");
+    await page.getByRole("button", { name: "Save template" }).click();
+    await page.waitForTimeout(500);
+    await page.reload();
+    await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+    assert.equal(await page.getByLabel("Template name").inputValue(), "Kept");
+    assert.equal((await layers(page)).length, 4);
+    assert.deepEqual(page.errors, []);
+  },
+
+  "templates saved by an earlier version move over": async () => {
+    const page = await open();
+    await page.evaluate(() => localStorage.setItem("md2docs_custom_templates_v1", JSON.stringify({
+      old: { id: "old", name: "From before", base: "boardroom", styles: {} },
+    })));
+    await page.reload();
+    await page.getByText("From before").first().waitFor();
+    await until("the old copy to go", () => page.evaluate(() => !localStorage.getItem("md2docs_custom_templates_v1")));
+    await page.reload();
+    await page.getByText("From before").first().waitFor();
+  },
+
+  "a save that fails says so": async () => {
+    const page = await open();
+    await page.evaluate(() => {
+      IDBObjectStore.prototype.put = () => { throw new DOMException("full", "QuotaExceededError"); };
+    });
+    await openDesigner(page);
+    await page.getByRole("button", { name: "Text", exact: true }).click();
+    await page.getByLabel("Template name").fill("Too big");
+    await page.getByRole("button", { name: "Save template" }).click();
+    await page.getByRole("alert").getByText("your templates could not be saved").waitFor();
+  },
+
+  "GitHub: drafts survive a reload, push as one commit, and go on sign out": async () => {
+    resetGitHub();
+    const page = await open();
+    const side = await signInAndOpen(page);
+    await editor(page).fill("# Edited A\n");
+    await side.getByRole("button", { name: "b.md" }).click();
+    await until("b.md to open", async () => (await editor(page).inputValue()) === "# Second\n");
+    await editor(page).fill("# Edited B\n");
+    await page.waitForTimeout(500);
+    await page.reload();
+    await until("the draft to return", async () => (await editor(page).inputValue()) === "# Edited B\n");
+
+    await page.getByRole("button", { name: "Commit", exact: true }).click();
+    await page.getByRole("button", { name: "Push to GitHub" }).click();
+    await page.getByText("Pushed to GitHub.").waitFor();
+    assert.deepEqual(commits, [["docs/a.md", "docs/b.md"]]);
+    assert.equal(files["docs/a.md"], "# Edited A\n");
+
+    await side.getByRole("button", { name: "Sign out sam" }).click();
+    await side.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
+    await page.reload();
+    await side.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
+    assert.deepEqual(page.errors, []);
+  },
+
+  "GitHub: a file changed by someone else is not overwritten": async () => {
+    resetGitHub();
+    const page = await open();
+    await signInAndOpen(page);
+    await editor(page).fill("# Mine\n");
+    files["docs/a.md"] = "# Theirs\n";
+    await page.getByRole("button", { name: "Commit", exact: true }).click();
+    await page.getByRole("button", { name: "Push to GitHub" }).click();
+    await page.getByRole("dialog").getByRole("alert").getByText("changed on GitHub").waitFor();
+    assert.equal(files["docs/a.md"], "# Theirs\n");
+    assert.equal(commits.length, 0);
+  },
+};
+
+let failed = 0;
+for (const [name, run] of Object.entries(tests)) {
+  try {
+    await run();
+    console.log(`ok - ${name}`);
+  } catch (err) {
+    failed++;
+    console.error(`not ok - ${name}\n${err.message}`);
+  }
+}
+await browser.close();
+server.close();
+process.exit(failed ? 1 : 0);
