@@ -212,6 +212,11 @@ const tests = {
     await until("the draft to return", async () => (await editor(page).inputValue()) === "# Edited B\n");
 
     await page.getByRole("button", { name: "Commit", exact: true }).click();
+    const first = page.getByRole("button", { name: "notes/docs/a.md" });
+    await first.click();
+    const changes = page.getByRole("group", { name: "Changes in docs/a.md" });
+    await changes.getByText("# From repo").waitFor();
+    await changes.getByText("# Edited A").waitFor();
     await page.getByRole("button", { name: "Push to GitHub" }).click();
     await page.getByText("Pushed to GitHub.").waitFor();
     assert.deepEqual(commits, [["docs/a.md", "docs/b.md"]]);

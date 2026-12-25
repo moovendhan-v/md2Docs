@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { useDocStore } from "@/store/useDocStore";
 import { useGitStore, keyOf, splitKey, isChanged, changedKeys } from "@/store/useGitStore";
 import { TEMPLATE_FILE } from "@/lib/templateFile";
+import { diffLines } from "@/lib/diff";
 import {
   Github, Plus, Settings, LogOut, LayoutGrid, FilePen, PanelLeft, ChevronRight, ChevronDown, Folder, FileText,
   Lock, Files, History, GitBranch, GitCommitHorizontal, CheckCircle2, RefreshCw, Undo2, ExternalLink, Check,
@@ -277,10 +278,30 @@ function RepoPicker() {
   );
 }
 
+const DIFF_STYLE = { "+": "bg-emerald-500/15", "-": "bg-red-500/15", "@": "text-muted-foreground", " ": "" };
+const MAX_SHOWN = 800;
+
+function Changes({ before, after, label }) {
+  const lines = useMemo(() => diffLines(before, after), [before, after]);
+  return (
+    <div aria-label={`Changes in ${label}`} role="group" className="max-h-64 overflow-auto border-t border-border/50 bg-muted/20 py-1 font-mono text-[11px] leading-relaxed">
+      {lines.slice(0, MAX_SHOWN).map((l, i) => (
+        <div key={i} className={`flex gap-2 px-3 ${DIFF_STYLE[l.type]}`}>
+          <span className="w-2 shrink-0 select-none">{l.type === "@" ? "" : l.type}</span>
+          <span className="min-w-0 whitespace-pre-wrap break-words">{l.text}</span>
+        </div>
+      ))}
+      {lines.length > MAX_SHOWN && <p className="px-3 text-muted-foreground">{lines.length - MAX_SHOWN} more lines not shown.</p>}
+    </div>
+  );
+}
+
 function CommitForm() {
   const { files, repos, activeKey, paths, busy, note, push, discard, set } = useGitStore();
   const fileName = useDocStore((s) => s.fileName);
   const changed = changedKeys(files);
+  // a single change is shown straight away
+  const [shown, setShown] = useState(() => (changed.length === 1 ? changed[0] : ""));
   const local = !files[activeKey];
   const [message, setMessage] = useState("");
   const [pullRequest, setPullRequest] = useState(false);
@@ -300,18 +321,23 @@ function CommitForm() {
         <GitBranch className="h-3.5 w-3.5" /> {changed.length} changed {changed.length === 1 ? "file" : "files"}
       </p>
       {changed.length > 0 && (
-        <ul aria-label="Changed files" className="max-h-48 overflow-y-auto rounded-md border border-border">
+        <ul aria-label="Changed files" className="max-h-[45vh] shrink-0 overflow-y-auto rounded-md border border-border">
           {changed.map((k) => {
             const { repo, path: p } = splitKey(k);
             return (
-              <li key={k} className="flex items-center gap-2 border-b border-border/50 px-3 py-1.5 text-xs last:border-0">
+              <li key={k} className="border-b border-border/50 text-xs last:border-0">
+                <div className="flex items-center gap-2 px-3 py-1.5">
                 <span className="font-mono font-bold text-amber-500">M</span>
-                <span className="min-w-0 flex-1 truncate"><span className="text-muted-foreground">{repo.split("/")[1]}/</span>{p}</span>
+                <button type="button" aria-expanded={shown === k} title="Show what changed" className="min-w-0 flex-1 truncate text-left hover:underline" onClick={() => setShown(shown === k ? "" : k)}>
+                  <span className="text-muted-foreground">{repo.split("/")[1]}/</span>{p}
+                </button>
                 <span className="font-mono text-muted-foreground">{files[k].branch}</span>
                 <button type="button" aria-label={`Discard ${p}`} title="Discard: go back to the version on GitHub" className="rounded p-1 text-muted-foreground hover:text-destructive"
                   onClick={() => window.confirm(`Discard your changes to ${p}?`) && discard(k)}>
                   <Undo2 className="h-3.5 w-3.5" />
                 </button>
+                </div>
+                {shown === k && <Changes before={files[k].orig} after={files[k].text} label={p} />}
               </li>
             );
           })}
