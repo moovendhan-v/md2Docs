@@ -13,6 +13,7 @@ const root = path.resolve("out");
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png" };
 const server = createServer((req, res) => {
   let file = path.join(root, decodeURIComponent(req.url.split("?")[0]));
+  if (existsSync(`${file}.html`)) file += ".html"; // as Cloudflare does
   if (!file.startsWith(root) || !existsSync(file) || statSync(file).isDirectory()) file = path.join(root, "index.html");
   res.writeHead(200, { "content-type": types[path.extname(file)] || "application/octet-stream" });
   res.end(readFileSync(file));
