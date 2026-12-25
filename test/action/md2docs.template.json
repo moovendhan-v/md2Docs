@@ -1,0 +1,23 @@
+{
+  "md2docsTemplate": 1,
+  "name": "Sample brand",
+  "base": "editorial",
+  "elements": [
+    {
+      "type": "image",
+      "src": "images/logo.png",
+      "x": 650,
+      "y": 30,
+      "w": 80,
+      "h": 80
+    },
+    {
+      "type": "box",
+      "x": 24,
+      "y": 24,
+      "w": 746,
+      "h": 1075,
+      "borderWidth": 2
+    }
+  ]
+}

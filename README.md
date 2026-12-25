@@ -179,3 +179,34 @@ document, and share links carry it inside the link.
 With GitHub connected, the icon beside a folder or repository opens all its
 Markdown files as one document, in name order and each on a new page, ready to
 export. The first file's details apply to the whole document.
+
+## Export from GitHub Actions
+
+Turn a repository's Markdown into Word or PDF on each release, with your
+`md2docs.template.json` (logo, borders and watermark included):
+
+```yaml
+name: Documents
+on:
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: moovendhan-v/md2docs@main
+        with:
+          files: docs/**/*.md
+          formats: docx,pdf
+      - name: Attach to the release
+        run: find md2docs-out -type f -exec gh release upload "$TAG" {} --clobber \;
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+```
+
+Each file uses the nearest `md2docs.template.json` in its folder or above; the
+lines at the top of a file can name a different template.

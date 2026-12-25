@@ -16,3 +16,6 @@ vscode-extension/md-to-docs-*
 
 # extension build scratch
 .tmp/
+
+# md2docs exports
+/md2docs-out/

@@ -12,6 +12,8 @@ const { exportDocx } = await import("../src/lib/exportDocx.ts");
 const { TEMPLATES } = await import("../src/lib/templates.ts");
 const { parseFrontMatter, findTemplate } = await import("../src/lib/frontMatter.ts");
 const { nodeImage } = await import("./images.js");
+const { parseTemplate } = await import("../src/lib/templateFile.ts");
+const { findTemplate: templateFileFor } = await import("../tools/templateFiles.mjs");
 
 program
   .name("md2docs")
@@ -31,10 +33,15 @@ program
 
       const markdown = fs.readFileSync(inputPath, "utf-8");
       const front = parseFrontMatter(markdown);
-      // -t beats the file, the file beats the default
-      const name = options.template || front.template || "boardroom";
-      const template = TEMPLATES[findTemplate(name, TEMPLATES)];
-      if (!template) throw new Error(`Template '${name}' not found. Available: ${Object.keys(TEMPLATES).join(", ")}`);
+      // -t beats the file's own lines, which beat a md2docs.template.json nearby
+      const found = !options.template && templateFileFor(inputPath, process.cwd());
+      const own = found && parseTemplate(found.json);
+      const sets = [own ? { [own.id]: own } : {}, TEMPLATES];
+      const name = options.template || front.template || own?.name || "boardroom";
+      const key = findTemplate(name, ...sets);
+      if (!key) throw new Error(`Template '${name}' not found. Available: ${Object.keys(TEMPLATES).join(", ")}`);
+      const template = key === own?.id ? own : TEMPLATES[key];
+      if (template.styles.elements?.length) console.warn("Note: designed logos, borders and watermarks are left out here. The GitHub Action and VS Code draw them.");
       const blocks = parseMarkdown(markdown);
       const doc = await exportDocx(blocks, template.styles, path.basename(outputPath, ".docx"), {
         hrPageBreak: options.hrPageBreak,
