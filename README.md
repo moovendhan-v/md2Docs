@@ -122,13 +122,19 @@ The **Compact** button under the preview tightens margins, spacing and type and 
 
 ```bash
 # Convert a markdown file to Word
-npx md2docs input.md -o output.docx
+npx -y github:moovendhan-v/md2Docs input.md -o output.docx
 
 # Use a specific template (e.g., boardroom, editorial, technical, modern, academic)
-npx md2docs input.md -t modern -o output.docx
+npx -y github:moovendhan-v/md2Docs input.md -t modern -o output.docx
 ```
 
+Keep the `github:` part: the package called `md2docs` on npm is by somebody else, and does something different.
+
 The CLI embeds PNG, JPEG and GIF images. Mermaid diagrams need a browser, so they appear as source code; use the web app or the VS Code extension to export them as pictures.
+
+## Documentation
+
+[How to write documents](https://md2magic.cybertechmind.com/docs/documents), and the [command line and GitHub Action](https://md2magic.cybertechmind.com/docs/command-line). AI tools read [`llms-full.txt`](public/llms-full.txt).
 
 ## Tests
 

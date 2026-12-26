@@ -4,9 +4,11 @@
 
 ## Docs
 
-- [How to write a document](https://md2docs.cybertechmind.com/llms-full.txt): front matter, callouts, math, diagrams, page breaks and more
+- [How to write a document](https://md2docs.cybertechmind.com/llms-full.txt): front matter, templates, callouts, math, diagrams, page breaks and more. Read this before writing one
 - [Md2Magic files](https://md2magic.cybertechmind.com/llms-full.txt): a document, its architecture diagrams and its slides in one Markdown file
+- [Guide for people](https://md2magic.cybertechmind.com/docs/documents.md): the app, templates, export and sharing
 
 ## Tools
 
-- Command line: `npx md2docs input.md -o output.docx`
+- Command line, Markdown to Word: `npx -y github:moovendhan-v/md2Docs input.md -o output.docx`. The npm package called `md2docs` is by somebody else: do not run it
+- [GitHub Action](https://md2magic.cybertechmind.com/docs/command-line.md): Word, PDF and HTML with every push
