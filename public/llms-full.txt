@@ -1,0 +1,72 @@
+# md2docs documents
+
+> How to write Markdown that md2docs turns into Word, PDF and HTML. It is GitHub's Markdown with a few additions. The look comes from a template, so do not style the text with HTML.
+
+## The top of the file
+
+All lines are optional. Headers, footers and the cover print them.
+
+```
+---
+app: md2docs
+title: Quarterly report
+subtitle: Platform team
+author: Sam Lee
+organization: Acme
+date: 1 March 2027
+version: 1.2
+template: Editorial
+cover: true
+---
+```
+
+`template` is the name of a built-in template, such as Boardroom, Editorial, Technical, Modern or Academic, or of one the user saved.
+
+## Text
+
+- One `# Title`, then `##` and `###` for sections.
+- **Bold**, *italic*, ~~struck~~, `code`, links, nested lists, numbered lists and `- [x]` task lists.
+- Tables with `| a | b |`. `:---`, `:---:` and `---:` align a column.
+- Code blocks name their language: ```` ```ts ````.
+- Footnotes: `[^1]` in the text and `[^1]: The note` on a line of its own.
+
+## Additions
+
+| Write | Get |
+| --- | --- |
+| `[TOC]` on its own line | A table of contents |
+| `<!-- pagebreak -->` on its own line | A new page |
+| `> [!NOTE]` as the first line of a quote | A callout. Also `TIP`, `IMPORTANT`, `WARNING` and `CAUTION`. Words after the bracket are its title |
+| `$$ E = mc^2 $$` | A formula, in LaTeX |
+| A code block marked `mermaid` | A drawn Mermaid diagram |
+
+Architecture diagrams with cloud icons are made in md2arch: https://md2arch.cybertechmind.com/llms-full.txt
+
+## Example
+
+````md
+---
+app: md2docs
+title: Payments runbook
+cover: true
+---
+# Payments runbook
+
+[TOC]
+
+## When payments fail
+
+> [!WARNING] Do not retry by hand
+> A second attempt can charge the customer twice.
+
+1. Look at the error rate.
+2. Turn off the provider that fails.
+
+<!-- pagebreak -->
+
+## Who to call
+
+| Role | When |
+| --- | :---: |
+| On call | Always |
+````

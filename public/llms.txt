@@ -1,0 +1,12 @@
+# md2docs
+
+> Turns Markdown into designed documents: Word, PDF, HTML and share links. The document is a Markdown file, usually in the user's GitHub repository. To make one, write the file; no account or API is needed for that.
+
+## Docs
+
+- [How to write a document](https://md2docs.cybertechmind.com/llms-full.txt): front matter, callouts, math, diagrams, page breaks and more
+- [Md2Magic files](https://md2magic.cybertechmind.com/llms-full.txt): a document, its architecture diagrams and its slides in one Markdown file
+
+## Tools
+
+- Command line: `npx md2docs input.md -o output.docx`
