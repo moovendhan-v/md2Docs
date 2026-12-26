@@ -20,7 +20,9 @@ cover: true
 ---
 ```
 
-`template` is the name of a built-in template, such as Boardroom, Editorial, Technical, Modern or Academic, or of one the user saved.
+One `key: value` on each line; lists and nested YAML are ignored. `template` is one of the names below, or one that the user saved.
+
+Templates: `boardroom`, `editorial`, `technical`, `modern`, `corporate`, `forest`, `academic`, `crimson`, `ocean`, `luxury`, `cyberpunk`, `noir`, `slate`, `lavender`, `terracotta`, `arctic`, `blueprint`, `newspaper`, `bauhaus`, `rosegold`, `mono`, `emerald`, `desert`, `midnight`, `copper`, `zen`, `retro`, `pastel`, `coral`, `ivory`, `steel`, `wine`, `sunset`.
 
 ## Text
 
@@ -28,6 +30,9 @@ cover: true
 - **Bold**, *italic*, ~~struck~~, `code`, links, nested lists, numbered lists and `- [x]` task lists.
 - Tables with `| a | b |`. `:---`, `:---:` and `---:` align a column.
 - Code blocks name their language: ```` ```ts ````.
+- A line break inside a paragraph is kept, so write each paragraph on one line.
+- Pictures: `![name](path.png)`, with a path from the document's folder or an `https:` address.
+- Links to a heading: `[text](#when-payments-fail)`.
 - Footnotes: `[^1]` in the text and `[^1]: The note` on a line of its own.
 
 ## Additions
@@ -37,10 +42,27 @@ cover: true
 | `[TOC]` on its own line | A table of contents |
 | `<!-- pagebreak -->` on its own line | A new page |
 | `> [!NOTE]` as the first line of a quote | A callout. Also `TIP`, `IMPORTANT`, `WARNING` and `CAUTION`. Words after the bracket are its title |
-| `$$ E = mc^2 $$` | A formula, in LaTeX |
+| `$E = mc^2$` in a sentence | A formula, in LaTeX |
+| `$$ E = mc^2 $$` on its own | A formula on a line of its own |
 | A code block marked `mermaid` | A drawn Mermaid diagram |
 
-Architecture diagrams with cloud icons are made in md2arch: https://md2arch.cybertechmind.com/llms-full.txt
+Text of a callout starts on the line after `> [!NOTE]`. What stands on the first line is its title.
+
+Architecture diagrams with cloud icons are made in md2arch: https://md2arch.cybertechmind.com/llms-full.txt. In Word and PDF, `md2arch` and `md2slides` blocks appear as code. A diagram that has to be in the export is a picture that md2arch saved: `![Checkout](shop.checkout.svg "md2arch")`. Keep such lines as they are.
+
+## The user's own design
+
+`md2docs.template.json` in the file's folder, or in one above it, is used when the file names no template. It only holds what differs from a built-in one, its `base`:
+
+```json
+{ "name": "Acme", "base": "editorial", "styles": { "heading": { "color": "#1d4ed8" }, "code": { "bg": "#f1f5f9" } } }
+```
+
+## Export without the app
+
+`npx -y github:moovendhan-v/md2Docs input.md -o output.docx` makes a Word file. `-t modern` chooses a template, and `--hr-page-break` starts a page at every `---`. Mermaid diagrams appear as code there. Do not run the npm package called `md2docs`: it is by somebody else.
+
+In GitHub Actions, `uses: moovendhan-v/md2Docs@main` with `files: docs/**/*.md` and `formats: docx,pdf,html` writes to the folder `md2docs-out`, Mermaid diagrams drawn.
 
 ## Example
 

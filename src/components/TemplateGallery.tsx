@@ -115,6 +115,8 @@ function MiniDoc({ styles: st }) {
   );
 }
 
+const MAKE = "flex h-9 cursor-pointer items-center gap-2 rounded-lg border bg-secondary/40 px-2.5 text-xs font-medium transition-colors hover:border-primary/50 hover:bg-secondary focus-within:ring-2 focus-within:ring-ring";
+
 export default function TemplateGallery({ columns = 1, onSelect }) {
   const templateKey = useDocStore((s) => s.templateKey);
   const setTemplate = useDocStore((s) => s.setTemplate);
@@ -176,29 +178,22 @@ export default function TemplateGallery({ columns = 1, onSelect }) {
 
   return (
     <div className="space-y-4">
-      <button 
-        onClick={() => setBuilderOpen(true)}
-        className="w-full py-2 px-4 border border-dashed rounded-lg text-sm font-medium flex items-center justify-center gap-2 hover:bg-muted/50 transition-colors text-primary border-primary/50"
-      >
-        <Plus className="w-4 h-4" /> Create Custom Template
-      </button>
-
-      <button
-        onClick={() => setDesigning({})}
-        className="w-full py-2 px-4 border border-dashed rounded-lg text-sm font-medium flex items-center justify-center gap-2 hover:bg-muted/50 transition-colors text-primary border-primary/50"
-      >
-        <PenTool className="w-4 h-4" /> Design a template (drag and drop)
-      </button>
-
-      <label className="w-full py-2 px-4 border border-dashed rounded-lg text-sm font-medium flex items-center justify-center gap-2 hover:bg-muted/50 transition-colors cursor-pointer">
-        <Upload className="w-4 h-4" /> Upload a template file (.json)
-        <input type="file" accept=".json,application/json" className="hidden" onChange={importJson} />
-      </label>
-
-      <label className="w-full py-2 px-4 border border-dashed rounded-lg text-sm font-medium flex items-center justify-center gap-2 hover:bg-muted/50 transition-colors cursor-pointer">
-        <FileUp className="w-4 h-4" /> Use styles from a Word file
-        <input type="file" accept=".docx,.dotx" className="hidden" onChange={importWord} />
-      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" onClick={() => setBuilderOpen(true)} title="Create a template of your own" className={MAKE}>
+          <Plus className="h-4 w-4 text-primary" /> New template
+        </button>
+        <button type="button" onClick={() => setDesigning({})} title="Design a template by drag and drop" className={MAKE}>
+          <PenTool className="h-4 w-4 text-primary" /> Drag and drop
+        </button>
+        <label title="Use the styles of a Word file (.docx)" className={MAKE}>
+          <FileUp className="h-4 w-4 text-muted-foreground" /> From Word
+          <input type="file" accept=".docx,.dotx" className="sr-only" onChange={importWord} />
+        </label>
+        <label title="Upload a template file (.json)" className={MAKE}>
+          <Upload className="h-4 w-4 text-muted-foreground" /> From a file
+          <input type="file" accept=".json,application/json" className="sr-only" onChange={importJson} />
+        </label>
+      </div>
       {importError && <p className="px-1 text-xs text-destructive">{importError}</p>}
 
       <div className={cn("grid gap-3", columns === 2 ? "grid-cols-2" : columns === 3 ? "grid-cols-3" : "grid-cols-1")}>

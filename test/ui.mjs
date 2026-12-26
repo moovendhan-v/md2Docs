@@ -102,7 +102,11 @@ const until = async (what, check) => {
   }
   throw new Error(`timed out waiting for ${what}`);
 };
-const openDesigner = (page) => page.getByText("Design a template (drag and drop)").first().click();
+const openDesigner = (page) => page.getByRole("button", { name: "Drag and drop" }).click();
+const insertDiagram = async (page) => {
+  await page.getByRole("button", { name: "Insert", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Diagram from md2arch" }).click();
+};
 const layers = (page) => page.getByRole("list", { name: "Layers" }).locator("li").allInnerTexts();
 const editor = (page) => page.locator("#md-textarea");
 
@@ -314,7 +318,7 @@ const tests = {
     assert.equal(new URL(page.url()).search, "?x=1");
     await editor(page).fill("---\napp: md2docs\n---\n# Second\n");
     await editor(page).evaluate((el) => el.setSelectionRange(0, 0));
-    await page.getByRole("button", { name: "Diagram from md2arch" }).click();
+    await insertDiagram(page);
     await page.getByRole("list", { name: "Diagrams" }).getByRole("button", { name: /Checkout/ }).click();
     assert.equal(await editor(page).inputValue(), '---\napp: md2docs\n---\n\n![Checkout](architecture/shop.checkout.svg "md2arch")\n\n# Second\n');
     const shown = page.locator('.page-content-wrapper img[alt="Checkout"]').first();
@@ -356,7 +360,7 @@ const tests = {
     // a document of no repository gets a place when its first diagram goes in
     await page.getByRole("button", { name: "New document" }).click();
     await editor(page).fill("# Mine\n");
-    await page.getByRole("button", { name: "Diagram from md2arch" }).click();
+    await insertDiagram(page);
     await page.getByRole("list", { name: "Diagrams" }).getByRole("button", { name: /Checkout/ }).click();
     await until("the diagram", async () => (await editor(page).inputValue()).includes(picture));
     assert.match(await editor(page).inputValue(), /# Mine/);

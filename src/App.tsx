@@ -19,11 +19,12 @@ import { findProblems } from "@/lib/checks";
 import TemplatesDialog from "@/components/TemplatesDialog";
 import TemplateGallery from "@/components/TemplateGallery";
 import CustomizePanel from "@/components/CustomizePanel";
-import { GitHubSidebar, GitHubCrumb, CommitButton, GitHubStatusBar, GitHubDialogs, DiagramButton } from "@/components/GitHubSync";
+import { GitHubSidebar, GitHubCrumb, CommitButton, GitHubStatusBar, GitHubDialogs } from "@/components/GitHubSync";
 import { useGitStore, setOnShow } from "@/store/useGitStore";
 import { combineMarkdown, byPath } from "@/lib/combine";
 import LandingPage from "@/components/LandingPage";
 import MarkdownEditor from "@/components/MarkdownEditor";
+import InsertMenu from "@/components/InsertMenu";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -44,6 +45,9 @@ import ShareDialog from "@/components/ShareDialog";
 import SharedView from "@/components/SharedView";
 import { readShareToken } from "@/lib/share";
 import { frontMatterEnd } from "@/lib/frontMatter";
+
+/* Names of buttons whose icon says enough when there is little room. */
+const WIDE = "lg:max-xl:hidden";
 
 /* The editor lives at /app; /dashboard is its old address and still works. */
 const isEditorPath = () => /^\/(app|dashboard)\/?$/.test(window.location.pathname);
@@ -85,7 +89,8 @@ function Editor({ embedded }) {
   const [pdfOpen, setPdfOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [leftOpen, setLeftOpen] = useState(!isVsCode);
-  const [rightOpen, setRightOpen] = useState(!isVsCode);
+  // On a small screen the page needs the room.
+  const [rightOpen, setRightOpen] = useState(() => !isVsCode && window.innerWidth >= 1200);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
@@ -400,13 +405,13 @@ function Editor({ embedded }) {
       )}
 
       {/* ── Top bar ── */}
-      <header className="sticky top-0 z-50 flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-background/80 px-4 py-2.5 backdrop-blur-md shrink-0">
+      <header className="sticky top-0 z-50 flex flex-wrap items-center gap-x-2 gap-y-2 border-b bg-background/80 px-3 py-2.5 backdrop-blur-md shrink-0 lg:flex-nowrap">
         {/* Logo */}
         {!isVsCode && (
           <>
             <AppSwitcher />
             <div
-              className="flex items-center gap-1.5 cursor-pointer hover:bg-secondary/60 p-1.5 rounded-lg transition-colors select-none group"
+              className="flex shrink-0 items-center gap-1.5 cursor-pointer hover:bg-secondary/60 p-1.5 rounded-lg transition-colors select-none group"
               onClick={() => navigateTo("landing")}
               title="Return to landing page"
             >
@@ -414,18 +419,15 @@ function Editor({ embedded }) {
                 <FileText className="h-4 w-4" />
               </div>
               <span className="text-sm font-semibold tracking-tight">MD → Docs</span>
-              <span className="text-[10px] bg-primary/10 text-primary px-1.5 py-0.5 rounded font-bold uppercase tracking-wider scale-90">
-                Home
-              </span>
             </div>
-            <div className="mx-1.5 h-5 w-px bg-border" />
+            <div className="h-5 w-px shrink-0 bg-border" />
           </>
         )}
 
         {/* Template & Filename */}
-        <div className="flex items-center gap-2 rounded-lg bg-secondary/40 p-1 ring-1 ring-border">
+        <div className="flex min-w-0 items-center gap-1 rounded-lg bg-secondary/40 p-1 ring-1 ring-border">
           <Select value={templateKey} onValueChange={handleTemplateSelectChange}>
-            <SelectTrigger className="h-7 w-36 border-0 bg-transparent text-xs hover:bg-secondary/60 focus:ring-0 focus:ring-offset-0">
+            <SelectTrigger aria-label="Template" className="h-7 w-32 shrink-0 border-0 bg-transparent text-xs hover:bg-secondary/60 focus:ring-0 focus:ring-offset-0">
               <Type className="mr-1 h-3.5 w-3.5 text-muted-foreground" />
               <SelectValue />
             </SelectTrigger>
@@ -458,7 +460,7 @@ function Editor({ embedded }) {
           )}
         </div>
 
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+        <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5 max-lg:shrink lg:flex-nowrap">
           {!isVsCode && (
             <>
               {/* Left panel toggle */}
@@ -482,24 +484,25 @@ function Editor({ embedded }) {
                 className="h-8 gap-1.5 text-xs border-dashed hover:border-primary/50"
                 onClick={() => setRightOpen((v) => !v)}
                 aria-label="Toggle design panel"
+                title={rightOpen ? "Hide design options" : "Show design options"}
               >
-                <Paintbrush className="h-3.5 w-3.5 text-primary" /> Design
+                <Paintbrush className="h-3.5 w-3.5 text-primary" /> <span className={WIDE}>Design</span>
               </Button>
 
-              <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => fileRef.current?.click()}>
-                <Upload className="h-3.5 w-3.5" /> Upload
+              <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" title="Upload a Markdown file" aria-label="Upload" onClick={() => fileRef.current?.click()}>
+                <Upload className="h-3.5 w-3.5" /> <span className={WIDE}>Upload</span>
               </Button>
               <input ref={fileRef} type="file" multiple accept=".md,.markdown,.txt" className="hidden" onChange={onUpload} />
 
               <CommitButton />
 
-              <div className="h-5 w-px bg-border mx-1" />
+              <div className="h-5 w-px bg-border" />
 
               <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-secondary" onClick={() => setDark(!dark)} aria-label="Toggle dark mode">
                 {dark ? <Sun className="h-4 w-4 text-amber-500" /> : <Moon className="h-4 w-4" />}
               </Button>
 
-              <div className="h-5 w-px bg-border mx-1" />
+              <div className="h-5 w-px bg-border" />
             </>
           )}
 
@@ -520,6 +523,7 @@ function Editor({ embedded }) {
             size={isVsCode ? "icon" : "sm"}
             className="h-8 gap-1.5 text-xs"
             title="Md2Docs: Share Link"
+            aria-label="Share"
             onClick={() => {
               const vscode = getVsCodeApi();
               if (vscode) vscode.postMessage({ type: "requestShare" });
@@ -527,7 +531,7 @@ function Editor({ embedded }) {
             }}
           >
             <Share2 className="h-3.5 w-3.5" />
-            {!isVsCode && "Share"}
+            {!isVsCode && <span className={WIDE}>Share</span>}
           </Button>
 
           <Button
@@ -550,7 +554,7 @@ function Editor({ embedded }) {
             onClick={() => runExport("docx")}
           >
             <WordIcon className="h-4 w-4" />
-            {isVsCode ? "Word" : "Word (.docx)"}
+            Word
           </Button>
 
           {!isVsCode && (
@@ -638,7 +642,7 @@ function Editor({ embedded }) {
           </div>
 
           {/* Editor Toolbar */}
-          <div className="flex flex-wrap items-center gap-0.5 border-b bg-muted/20 px-2 py-1 select-none shrink-0">
+          <div className="relative z-10 flex items-center gap-0.5 border-b bg-muted/20 px-2 py-1 select-none shrink-0">
             <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80 disabled:opacity-30" onClick={handleUndo} disabled={!canUndo} title="Undo (Ctrl+Z)">
               <Undo className="h-3.5 w-3.5" />
             </Button>
@@ -649,17 +653,8 @@ function Editor({ embedded }) {
             <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80" onClick={() => insertMarkdown("bold")} title="Bold"><Bold className="h-3.5 w-3.5" /></Button>
             <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80" onClick={() => insertMarkdown("italic")} title="Italic"><Italic className="h-3.5 w-3.5" /></Button>
             <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80" onClick={() => insertMarkdown("code")} title="Inline code"><Code className="h-3.5 w-3.5" /></Button>
-            <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80" onClick={() => insertMarkdown("codeblock")} title="Code block"><span className="text-[10px] font-extrabold font-mono">{"{}"}</span></Button>
-            <div className="h-4 w-px bg-border mx-1" />
             <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80" onClick={() => insertMarkdown("link")} title="Link"><Link2 className="h-3.5 w-3.5" /></Button>
-            <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80" onClick={() => insertMarkdown("table")} title="Table"><Table2 className="h-3.5 w-3.5" /></Button>
-            <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80" onClick={() => insertMarkdown("checklist")} title="Task checklist"><CheckSquare className="h-3.5 w-3.5 text-emerald-600" /></Button>
-            <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80" onClick={() => insertMarkdown("callout")} title="Callout box"><MessageSquare className="h-3.5 w-3.5 text-blue-500" /></Button>
-            <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80" onClick={() => insertMarkdown("math")} title="LaTeX Math Formula"><Sigma className="h-3.5 w-3.5 text-purple-600" /></Button>
-            <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80" onClick={() => insertMarkdown("mermaid")} title="Mermaid Diagram"><GitBranch className="h-3.5 w-3.5 text-cyan-600" /></Button>
-            {!isVsCode && <DiagramButton />}
-            <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80" onClick={() => insertMarkdown("quote")} title="Blockquote"><Quote className="h-3.5 w-3.5" /></Button>
-            <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80 text-primary" onClick={() => insertMarkdown("hr")} title="Page break"><Split className="h-3.5 w-3.5" /></Button>
+            <InsertMenu onInsert={insertMarkdown} />
           </div>
 
           {/* Syntax-Highlighted Markdown Editor */}

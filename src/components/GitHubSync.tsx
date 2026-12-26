@@ -14,7 +14,7 @@ import { TEMPLATE_FILE } from "@/lib/templateFile";
 import { diffLines } from "@/lib/diff";
 import {
   Github, Plus, Settings, LogOut, LayoutGrid, FilePen, PanelLeft, ChevronRight, ChevronDown, Folder, FileText,
-  Lock, Files, History, GitBranch, GitCommitHorizontal, CheckCircle2, RefreshCw, Undo2, ExternalLink, Check, Network,
+  Lock, Files, History, GitBranch, GitCommitHorizontal, CheckCircle2, RefreshCw, Undo2, ExternalLink, Check,
 } from "lucide-react";
 
 const isMarkdown = (p) => /\.(md|markdown)$/i.test(p);
@@ -176,28 +176,17 @@ export function GitHubSidebar({ onNew, onTemplates }) {
   );
 }
 
-/* In the editor's toolbar: a diagram made in md2arch. */
-export function DiagramButton() {
-  const { user, set } = useGitStore();
-  if (!user) return null;
-  return (
-    <Button variant="ghost" size="icon" className="h-7 w-7 rounded hover:bg-secondary/80" onClick={() => set({ dialog: "diagram" })} title="Diagram from md2arch" aria-label="Diagram from md2arch">
-      <Network className="h-3.5 w-3.5 text-violet-500" />
-    </Button>
-  );
-}
-
 /* "repo / file.md  ✓ Saved" in the header; `children` shows for local documents. */
 export function GitHubCrumb({ children }) {
   const { user, activeKey, files, set } = useGitStore();
   if (!user || !files[activeKey]) return children;
   const { repo, path } = splitKey(activeKey);
   return (
-    <div className="flex min-w-0 items-center gap-1.5 px-2 text-xs" title={`${repo}/${path}`}>
-      <span className="text-muted-foreground">{repo.split("/")[1]}</span>
-      <span className="text-muted-foreground/50">/</span>
-      <span className="max-w-[160px] truncate font-medium">{path.split("/").pop()}</span>
-      <span role="status" className="flex items-center gap-1 text-muted-foreground" title={isChanged(files[activeKey]) ? "Kept in this browser until you push" : "Nothing to commit"}>
+    <div className="flex min-w-0 items-center gap-1.5 border-l px-2 text-xs" title={`${repo}/${path}`}>
+      <span className="max-w-[120px] truncate text-muted-foreground lg:max-xl:hidden">{repo.split("/")[1]}</span>
+      <span className="text-muted-foreground/50 lg:max-xl:hidden">/</span>
+      <span className="min-w-0 max-w-[200px] truncate font-medium">{path.split("/").pop()}</span>
+      <span role="status" className="flex shrink-0 items-center gap-1 text-muted-foreground" title={isChanged(files[activeKey]) ? "Kept in this browser until you push" : "Nothing to commit"}>
         <Check className="h-3 w-3" /> {isChanged(files[activeKey]) ? "Draft saved" : "Saved"}
       </span>
       {!isNew(files[activeKey]) && (
@@ -214,8 +203,8 @@ export function CommitButton() {
   if (!user) return null;
   const n = changedKeys(files).length;
   return (
-    <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" aria-label="Commit" onClick={() => set({ dialog: "commit" })}>
-      <GitCommitHorizontal className="h-3.5 w-3.5" /> Commit
+    <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" aria-label="Commit" title="Commit" onClick={() => set({ dialog: "commit" })}>
+      <GitCommitHorizontal className="h-3.5 w-3.5" /> <span className="lg:max-xl:hidden">Commit</span>
       {n > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-black">{n}</span>}
     </Button>
   );
