@@ -226,3 +226,8 @@ errors. Any found are listed, with the option to export anyway.
 ## Changes before commit
 
 In the Commit window, click a file's name to see the lines added and removed.
+
+## Licence
+
+[MIT](LICENSE). Names, logos and icons of other companies belong to them, and their own terms apply.
+[How to contribute](CONTRIBUTING.md) and [how to report a security problem](SECURITY.md).
