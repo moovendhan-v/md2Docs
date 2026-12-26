@@ -403,6 +403,8 @@ function Editor({ embedded }) {
         {/* Logo */}
         {!isVsCode && (
           <>
+            {/* Md2Magic puts its app switcher here. */}
+            <span data-md2magic-slot="" className="flex shrink-0 items-center empty:hidden" />
             <div
               className="flex items-center gap-1.5 cursor-pointer hover:bg-secondary/60 p-1.5 rounded-lg transition-colors select-none group"
               onClick={() => navigateTo("landing")}
