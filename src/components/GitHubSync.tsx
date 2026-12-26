@@ -4,6 +4,7 @@
    the server has a GitHub app; VS Code has its own Git. */
 import { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { AppMenu } from "@/components/AppSwitcher";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import DiagramPicker from "@/components/DiagramPicker";
@@ -164,6 +165,10 @@ export function GitHubSidebar({ onNew, onTemplates }) {
       )}
       <div className={`flex flex-col gap-0.5 p-2 ${rail ? "" : "border-t"}`}>
         {rail && !user && <Item icon={Github} label="Sign in with GitHub" rail onClick={signIn} />}
+        <AppMenu up className={`flex shrink-0 items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground ${rail ? "h-10 w-10 justify-center" : "h-8 w-full gap-2.5 px-2.5 text-xs"}`}>
+          <LayoutGrid className="h-4 w-4" />
+          {!rail && <span>Switch app</span>}
+        </AppMenu>
         {user && <Item icon={LogOut} label={`Sign out ${user.login}`} rail={rail} onClick={signOut} />}
         <Item icon={PanelLeft} label={rail ? "Show files" : "Fold to icons"} rail={rail} onClick={() => set({ collapsed: !rail })} />
       </div>

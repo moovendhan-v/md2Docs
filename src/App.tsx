@@ -11,6 +11,7 @@ import { buildDocxBlob, buildPdfBlob, buildHtmlBlob, downloadBlob, printDocument
 import { headingPages } from "@/lib/paginate";
 import { getVsCodeApi } from "@/lib/vscode";
 
+import { AppSwitcher } from "@/components/AppSwitcher";
 import PagedPreview from "@/components/PagedPreview";
 import PdfDialog from "@/components/PdfDialog";
 import ExportCheck from "@/components/ExportCheck";
@@ -403,8 +404,7 @@ function Editor({ embedded }) {
         {/* Logo */}
         {!isVsCode && (
           <>
-            {/* Md2Magic puts its app switcher here. */}
-            <span data-md2magic-slot="" className="flex shrink-0 items-center empty:hidden" />
+            <AppSwitcher />
             <div
               className="flex items-center gap-1.5 cursor-pointer hover:bg-secondary/60 p-1.5 rounded-lg transition-colors select-none group"
               onClick={() => navigateTo("landing")}
