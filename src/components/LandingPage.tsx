@@ -701,6 +701,7 @@ export default function LandingPage({ onLaunchEditor }) {
           </div>
 
           <div className="flex items-center gap-4">
+            <a href="https://md2magic.cybertechmind.com/docs/documents" className="hover:text-slate-400 transition-colors">Documentation</a>
             <a href="https://github.com/moovendhan-v/md2Docs" target="_blank" rel="noopener noreferrer" className="hover:text-slate-400 flex items-center gap-1 transition-colors">
               <Github className="h-4 w-4" /> GitHub
             </a>
